@@ -608,6 +608,7 @@ describe('GamePage board / peek / strip (SC-BOARD-42/46/49/50…54, SC-PIECE-52)
   it('SC-MOVE-110 UX: after sendMove true, move/return/rescue affordances stay disabled', async () => {
     const game = seedPlayingSeat(2);
     game.$patch({
+      turnUntil: Date.now() + 60_000,
       seats: [
         {
           sessionId: 's1',
@@ -654,6 +655,88 @@ describe('GamePage board / peek / strip (SC-BOARD-42/46/49/50…54, SC-PIECE-52)
     expect(wrapper.find('[data-testid="peek-submit"]').exists()).toBe(true);
 
     wrapper.unmount();
+  });
+
+  it('SC-MOVE-128: same-seat turnUntil re-arm clears spent so board is interactive again', async () => {
+    vi.useFakeTimers();
+    let wrapper: ReturnType<typeof mountPage> | null = null;
+    try {
+      const deadlineA = Date.now() + 60_000;
+      const game = seedPlayingSeat(2);
+      game.$patch({
+        turnUntil: deadlineA,
+        seats: [
+          {
+            sessionId: 's1',
+            touristId: 1,
+            pieces: [
+              { pieceId: '0', row: 3, col: 3, finished: false, trapped: true, remainingTurns: 2 },
+              { pieceId: '1', row: 3, col: 4, finished: false, trapped: false, remainingTurns: 0 },
+            ],
+            connected: true,
+            reconnectUntil: 0,
+            ready: false,
+            finishPlace: 0,
+            timeExpired: false,
+            isBot: false,
+          },
+        ],
+        holdingGrilleKeys: ['3,3'],
+      });
+      const sendMove = vi.spyOn(game, 'sendMove').mockReturnValue(true);
+
+      wrapper = mountPage();
+      await flushPromises();
+
+      expect(wrapper.find('.rescue-affordance').exists()).toBe(true);
+
+      const slots = wrapper.findAll('.my-tourist-slot');
+      await slots[1]!.trigger('click');
+      await flushPromises();
+      const target = wrapper.find('.tile--target');
+      expect(target.exists()).toBe(true);
+      await target.trigger('click');
+      await flushPromises();
+      expect(sendMove).toHaveBeenCalled();
+      const [movedPieceId, movedRow, movedCol] = sendMove.mock.calls[0] as [string, number, number];
+
+      // Spent for this deadline: affordances locked (SC-MOVE-110).
+      expect(wrapper.find('.rescue-affordance').exists()).toBe(false);
+      expect(wrapper.find('.tile--target').exists()).toBe(false);
+
+      // Mirror successful land after spent latch so silent-reject recover won't clear it.
+      const seatAfterSend = game.seats[0]!;
+      game.$patch({
+        seats: [
+          {
+            ...seatAfterSend,
+            pieces: seatAfterSend.pieces.map((p) =>
+              p.pieceId === movedPieceId ? { ...p, row: movedRow, col: movedCol } : p,
+            ),
+          },
+        ],
+      });
+      await flushPromises();
+
+      // Let move travel + pipeline settle finish; spent must remain for same turnUntil.
+      await vi.advanceTimersByTimeAsync(250 + 50 + 600);
+      await flushPromises();
+      expect(wrapper.find('.rescue-affordance').exists()).toBe(false);
+
+      // Same seat still current; re-arm deadline (instant all-jail skip-back).
+      expect(game.currentTurnSessionId).toBe('s1');
+      game.$patch({ turnUntil: deadlineA + 60_000 });
+      await flushPromises();
+
+      // New grant: spent cleared → rescue/select interactive again (SC-MOVE-128).
+      expect(wrapper.find('.rescue-affordance').exists()).toBe(true);
+      await wrapper.findAll('.my-tourist-slot')[1]!.trigger('click');
+      await flushPromises();
+      expect(wrapper.find('.tile--target').exists()).toBe(true);
+    } finally {
+      wrapper?.unmount();
+      vi.useRealTimers();
+    }
   });
 
   it('SC-BOARD-89/91: empty strip reserves height; no dashed length frames; nowrap scroll', async () => {

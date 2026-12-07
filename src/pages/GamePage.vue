@@ -762,6 +762,7 @@ const game = useGameStore();
 const {
   mySeat,
   isMyTurn,
+  turnUntil,
   canSendReady,
   isPlaying,
   isMySeatFinished,
@@ -829,8 +830,9 @@ const selectedPieceId = ref<string | null>(null);
 /** Finished strip return mode — pick a center-ring cell (SC-FINISH-13). */
 const returningPieceId = ref<string | null>(null);
 /**
- * Optimistic local mirror of server boardActionUsed (D3 / SC-MOVE-110).
- * Set when sendMove / sendReturnFromFinish returns true; clear when turn leaves us.
+ * Optimistic local mirror of server boardActionUsed (D3 / SC-MOVE-110 / D11).
+ * Set when sendMove / sendReturnFromFinish returns true; clear when turn leaves us
+ * or synchronized turnUntil is re-armed while we remain current (SC-MOVE-128).
  */
 const boardActionSpent = ref(false);
 /** Pre-send cell for optional silent-reject recover after pipeline settle. */
@@ -1142,9 +1144,11 @@ function maybeRecoverSilentBoardActionReject() {
   boardActionPreCell.value = null;
 }
 
+/** Clear optimistic spent + return-mode latch (turn leave / turnUntil re-arm). */
 function clearBoardActionSpent() {
   boardActionSpent.value = false;
   boardActionPreCell.value = null;
+  returningPieceId.value = null;
 }
 
 /**
@@ -2111,8 +2115,23 @@ watch(
 watch(isMyTurn, (mine) => {
   if (!mine) {
     clearBoardActionSpent();
-    returningPieceId.value = null;
   }
+});
+
+/**
+ * Same-seat re-grant: become-current re-arms turnUntil even when
+ * currentTurnSessionId never left us on the wire (instant all-jail skip-back).
+ * Clear spent + return-mode so the new grant is interactive (D11 / SC-MOVE-128).
+ * Do not clear on countdown ticks within the same armed deadline (SC-MOVE-110).
+ */
+watch(turnUntil, (next, prev) => {
+  if (!isMyTurn.value) {
+    return;
+  }
+  if (!(next > 0) || next === prev) {
+    return;
+  }
+  clearBoardActionSpent();
 });
 
 /**
