@@ -2,13 +2,39 @@ import { config } from '@vue/test-utils';
 import { createPinia, setActivePinia } from 'pinia';
 import { beforeEach, vi } from 'vitest';
 
+const driverMocks = vi.hoisted(() => ({
+  start: vi.fn(),
+  refresh: vi.fn(),
+  clear: vi.fn(),
+}));
+
+/** Driver.js overlay is flaky in jsdom — mock composable; assert start/completed. */
+vi.mock('@gfmois/vue3-driver', () => ({
+  useDriver: () => driverMocks,
+  Vue3DriverPlugin: { install: () => undefined },
+}));
+
 beforeEach(() => {
+  // Isolate device-local prefs (theme / lobby onboarding) across test files.
+  localStorage.clear();
   setActivePinia(createPinia());
+  driverMocks.start.mockClear();
+  driverMocks.refresh.mockClear();
+  driverMocks.clear.mockClear();
 });
 
 config.global.mocks = {
   ...config.global.mocks,
   $t: (key: string) => key,
+};
+
+config.global.directives = {
+  ...config.global.directives,
+  'driver-step': {
+    mounted() {},
+    updated() {},
+    unmounted() {},
+  },
 };
 
 vi.mock('vue-i18n', async (importOriginal) => {

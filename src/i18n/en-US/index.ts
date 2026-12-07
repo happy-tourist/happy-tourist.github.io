@@ -123,6 +123,16 @@ export default {
     /** Phase badge on map preview (SC-LOBBY-34). */
     roomCardStatusWaiting: 'ОЖИДАНИЕ',
     roomCardStatusPlaying: 'ИГРА',
+    /** Lobby first-visit welcome + Driver hints (SC-ONBOARD-01…08 / design D5). */
+    onboarding: {
+      welcomeTitle: 'Добро пожаловать в «Счастливый турист»',
+      welcomeBody: 'Коротко покажем, как начать партию в лобби.',
+      explain: 'Объяснить правила',
+      alreadyKnow: 'Уже умею играть',
+      createHint: 'Начать можно, создав игру.',
+      roomsHint: 'Или войдите в одну из уже созданных.',
+      repeat: 'Повторить обучение',
+    },
   },
   header: {
     lobby: 'Лобби',

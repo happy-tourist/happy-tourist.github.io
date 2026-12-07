@@ -3,12 +3,24 @@
     <!-- SC-BRAND-15: section nav / account / logout live in App header — no duplicate toolbar -->
     <div class="q-mb-md">
       <div class="text-h5">Лобби</div>
-      <div class="text-subtitle2 text-muted">Привет, {{ auth.displayName }}</div>
+      <div class="row items-center q-gutter-sm flex-wrap">
+        <div class="text-subtitle2 text-muted">Привет, {{ auth.displayName }}</div>
+        <q-btn
+          flat
+          dense
+          no-caps
+          color="primary"
+          data-test-id="lobby-onboarding-repeat"
+          :label="$t('lobby.onboarding.repeat')"
+          @click="onRepeatOnboarding"
+        />
+      </div>
     </div>
 
     <div class="row q-col-gutter-md q-mb-lg">
       <div class="col-12 col-sm-auto">
         <q-btn
+          v-driver-step="createDriverStep"
           color="primary"
           icon="add"
           data-test-id="lobby-create-open"
@@ -35,57 +47,85 @@
       </template>
     </q-banner>
 
-    <div class="text-subtitle1 q-mb-sm">Доступные игры</div>
+    <!-- SC-ONBOARD-07: stable host for rooms hint (loading / empty / grid). -->
+    <div v-driver-step="roomsDriverStep" data-test-id="lobby-available-games">
+      <div class="text-subtitle1 q-mb-sm">Доступные игры</div>
 
-    <div v-if="game.listing" class="text-muted">Загрузка списка комнат…</div>
-    <div v-else-if="!game.rooms.length" class="text-muted">Пока нет открытых комнат</div>
-    <div
-      v-else
-      class="pack-card-grid"
-      data-test-id="lobby-rooms-grid"
-      data-testid="lobby-rooms-grid"
-    >
-      <LobbyRoomCardTile
-        v-for="room in game.rooms"
-        :key="room.roomId"
-        :grid="room.metadata?.mapGrid ? String(room.metadata.mapGrid) : ''"
-        :seats="room.metadata?.seats ?? 0"
-        :max-seats="room.metadata?.maxSeats ?? '—'"
-        :tourists-per-player="room.metadata?.touristsPerPlayer ?? null"
-        :pack-title="room.metadata?.packTitle || ''"
-        :task-set-labels="room.metadata?.taskSetLabels ?? []"
-        :preview-aria="$t('maps.previewAria')"
-        :clickable="!joining"
-        :disabled="joining"
-        :test-id="`lobby-room-${room.roomId}`"
-        @open="onJoin(room.roomId)"
+      <div v-if="game.listing" class="text-muted">Загрузка списка комнат…</div>
+      <div v-else-if="!game.rooms.length" class="text-muted">Пока нет открытых комнат</div>
+      <div
+        v-else
+        class="pack-card-grid"
+        data-test-id="lobby-rooms-grid"
+        data-testid="lobby-rooms-grid"
       >
-        <template v-if="roomCardStatusLabel(room)" #status>
-          <q-badge
-            dense
-            class="lobby-room-status-badge"
-            :class="roomCardStatusToneClass(room)"
-            :data-test-id="`lobby-room-status-${room.roomId}`"
-          >
-            {{ roomCardStatusLabel(room) }}
-          </q-badge>
-        </template>
-        <template #actions>
-          <q-btn
-            outline
-            dense
-            no-caps
-            class="full-width"
-            :label="$t('lobby.join')"
-            :loading="joining"
-            :disable="joining"
-            data-test-id="lobby-room-join-btn"
-            data-testid="lobby-room-join-btn"
-            @click.stop="onJoin(room.roomId)"
-          />
-        </template>
-      </LobbyRoomCardTile>
+        <LobbyRoomCardTile
+          v-for="room in game.rooms"
+          :key="room.roomId"
+          :grid="room.metadata?.mapGrid ? String(room.metadata.mapGrid) : ''"
+          :seats="room.metadata?.seats ?? 0"
+          :max-seats="room.metadata?.maxSeats ?? '—'"
+          :tourists-per-player="room.metadata?.touristsPerPlayer ?? null"
+          :pack-title="room.metadata?.packTitle || ''"
+          :task-set-labels="room.metadata?.taskSetLabels ?? []"
+          :preview-aria="$t('maps.previewAria')"
+          :clickable="!joining"
+          :disabled="joining"
+          :test-id="`lobby-room-${room.roomId}`"
+          @open="onJoin(room.roomId)"
+        >
+          <template v-if="roomCardStatusLabel(room)" #status>
+            <q-badge
+              dense
+              class="lobby-room-status-badge"
+              :class="roomCardStatusToneClass(room)"
+              :data-test-id="`lobby-room-status-${room.roomId}`"
+            >
+              {{ roomCardStatusLabel(room) }}
+            </q-badge>
+          </template>
+          <template #actions>
+            <q-btn
+              outline
+              dense
+              no-caps
+              class="full-width"
+              :label="$t('lobby.join')"
+              :loading="joining"
+              :disable="joining"
+              data-test-id="lobby-room-join-btn"
+              data-testid="lobby-room-join-btn"
+              @click.stop="onJoin(room.roomId)"
+            />
+          </template>
+        </LobbyRoomCardTile>
+      </div>
     </div>
+
+    <q-dialog v-model="welcomeOpen" persistent data-test-id="lobby-onboarding-welcome">
+      <q-card style="min-width: 280px; max-width: 420px; width: 92vw">
+        <q-card-section>
+          <div class="text-h6">{{ $t('lobby.onboarding.welcomeTitle') }}</div>
+          <div class="q-mt-sm">{{ $t('lobby.onboarding.welcomeBody') }}</div>
+        </q-card-section>
+        <q-card-actions align="right" class="q-gutter-sm">
+          <q-btn
+            flat
+            no-caps
+            data-test-id="lobby-onboarding-already-know"
+            :label="$t('lobby.onboarding.alreadyKnow')"
+            @click="onAlreadyKnow"
+          />
+          <q-btn
+            color="primary"
+            no-caps
+            data-test-id="lobby-onboarding-explain"
+            :label="$t('lobby.onboarding.explain')"
+            @click="onExplainRules"
+          />
+        </q-card-actions>
+      </q-card>
+    </q-dialog>
 
     <q-dialog v-model="createModalOpen" persistent>
       <q-card style="min-width: 320px; max-width: 480px; width: 92vw">
@@ -291,7 +331,8 @@
 </template>
 
 <script setup lang="ts">
-import { computed, onMounted, onUnmounted, ref } from 'vue';
+import { useDriver } from '@gfmois/vue3-driver';
+import { computed, nextTick, onMounted, onUnmounted, ref } from 'vue';
 import { useI18n } from 'vue-i18n';
 import { useRouter } from 'vue-router';
 import type { RoomAvailable } from '@colyseus/sdk';
@@ -301,14 +342,34 @@ import MapGridPreview from '@/components/MapGridPreview.vue';
 import { useAuthStore } from '@/stores/auth';
 import { useContentStore, contentErrorI18nKey, type TaskSet } from '@/stores/content';
 import { useGameStore, type GameRoomMeta, type OpponentMode } from '@/stores/game';
+import { useLobbyOnboardingStore } from '@/stores/lobbyOnboarding';
 import { mapsErrorI18nKey, useMapsStore } from '@/stores/maps';
 
 const auth = useAuthStore();
 const game = useGameStore();
 const content = useContentStore();
 const maps = useMapsStore();
+const onboarding = useLobbyOnboardingStore();
+const driver = useDriver();
 const router = useRouter();
 const { t } = useI18n();
+
+/** Persistent welcome fork — only Explain / Already know (SC-ONBOARD-01). */
+const welcomeOpen = ref(false);
+
+const createDriverStep = computed(() => ({
+  scope: 'lobby' as const,
+  index: 0,
+  // Quasar q-btn host → real DOM via selector (design D3).
+  target: '[data-test-id=lobby-create-open]',
+  popover: { description: t('lobby.onboarding.createHint') },
+}));
+
+const roomsDriverStep = computed(() => ({
+  scope: 'lobby' as const,
+  index: 1,
+  popover: { description: t('lobby.onboarding.roomsHint') },
+}));
 
 const mapsErrorLabel = computed(() => {
   const key = mapsErrorI18nKey(maps.error);
@@ -427,11 +488,43 @@ const canConfirmCreate = computed(
 
 onMounted(() => {
   void game.subscribeLobby();
+  if (!onboarding.lobbyCompleted) {
+    welcomeOpen.value = true;
+  }
 });
 
 onUnmounted(() => {
   void game.unsubscribeLobby();
+  // Mid-tour leave / page teardown → same as tour abort (SC-ONBOARD-04).
+  // vue3-driver does not expose destroy(); onDestroyed may not run on route change.
+  if (onboarding.tourStarted) {
+    onboarding.onTourDestroyed();
+  }
 });
+
+function onExplainRules() {
+  welcomeOpen.value = false;
+  if (onboarding.tourStarted) {
+    return;
+  }
+  onboarding.markTourStarted();
+  // Register steps first, then start after paint (design D2 / D3).
+  void nextTick(() => {
+    requestAnimationFrame(() => {
+      driver.start('lobby');
+    });
+  });
+}
+
+function onAlreadyKnow() {
+  welcomeOpen.value = false;
+  onboarding.markCompleted();
+}
+
+function onRepeatOnboarding() {
+  onboarding.reset();
+  welcomeOpen.value = true;
+}
 
 function resetCreateForm() {
   createMapId.value = null;

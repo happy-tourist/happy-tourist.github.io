@@ -1,7 +1,9 @@
 import { flushPromises, shallowMount } from '@vue/test-utils';
-import { afterEach, describe, expect, it, vi } from 'vitest';
+import { createPinia, setActivePinia } from 'pinia';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import LobbyPage from '@/pages/LobbyPage.vue';
+import { LOBBY_ONBOARDING_STORAGE_KEY } from '@/stores/lobbyOnboarding';
 
 const { authState, gameState } = vi.hoisted(() => {
   const authState = {
@@ -66,6 +68,12 @@ describe('lobby packs entry / header chrome (SC-PACK-41 / SC-BRAND-15)', () => {
   let wrapper: ReturnType<typeof shallowMount> | null = null;
 
   const getWrapper = () => shallowMount(LobbyPage, { global: { stubs } });
+
+  beforeEach(() => {
+    // Skip lobby onboarding welcome so header-chrome asserts stay isolated.
+    localStorage.setItem(LOBBY_ONBOARDING_STORAGE_KEY, JSON.stringify({ completed: true }));
+    setActivePinia(createPinia());
+  });
 
   afterEach(() => {
     wrapper?.unmount();

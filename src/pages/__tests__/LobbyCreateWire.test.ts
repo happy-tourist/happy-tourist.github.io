@@ -3,9 +3,11 @@ import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 import { flushPromises, mount } from '@vue/test-utils';
+import { createPinia, setActivePinia } from 'pinia';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import LobbyPage from '@/pages/LobbyPage.vue';
+import { LOBBY_ONBOARDING_STORAGE_KEY } from '@/stores/lobbyOnboarding';
 
 const lobbyPageSrc = readFileSync(
   join(dirname(fileURLToPath(import.meta.url)), '../LobbyPage.vue'),
@@ -242,6 +244,10 @@ describe('lobby create & listing wire (SC-LOBBY-21…31)', () => {
   let wrapper: ReturnType<typeof mount> | null = null;
 
   beforeEach(() => {
+    // Skip lobby onboarding welcome so create/listing asserts stay isolated.
+    localStorage.setItem(LOBBY_ONBOARDING_STORAGE_KEY, JSON.stringify({ completed: true }));
+    setActivePinia(createPinia());
+
     mapsState.list = [
       {
         id: 'map-m',
