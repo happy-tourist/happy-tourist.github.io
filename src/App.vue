@@ -102,16 +102,6 @@
           :aria-label="t('auth.logout')"
           @click="onSessionLogout"
         />
-        <q-btn
-          v-else-if="showGuestLogin && !foldChromeIntoBurger"
-          flat
-          round
-          dense
-          icon="login"
-          data-test-id="header-login"
-          :aria-label="t('auth.login')"
-          @click="onGuestLogin"
-        />
 
         <!-- SC-BRAND-14/19: narrow section burger rightmost; Acc/Theme/Logout inside -->
         <q-btn
@@ -168,15 +158,6 @@
                 @click="onSessionLogout"
               >
                 <q-item-section>{{ t('auth.logout') }}</q-item-section>
-              </q-item>
-              <q-item
-                v-else-if="showGuestLogin"
-                clickable
-                v-close-popup
-                data-test-id="header-burger-login"
-                @click="onGuestLogin"
-              >
-                <q-item-section>{{ t('auth.login') }}</q-item-section>
               </q-item>
             </q-list>
           </q-menu>
@@ -349,11 +330,6 @@ const showSessionLogout = computed(
     !auth.user.anonymous &&
     !isGameRoute.value &&
     !isLoginRoute.value,
-);
-
-/** Guest login affordance instead of logout (SC-BRAND-22/24; design D4). */
-const showGuestLogin = computed(
-  () => auth.isAuthenticated && !!auth.user?.anonymous && !isGameRoute.value && !isLoginRoute.value,
 );
 
 type Crumb = {
@@ -649,14 +625,6 @@ async function onSessionLogout() {
   await game.leaveGame();
   await auth.logout();
   await router.replace({ name: 'login' });
-}
-
-/** Anonymous → Login upgrade with return path; no logout (SC-BRAND-22; design D4). */
-function onGuestLogin() {
-  void router.push({
-    name: 'login',
-    query: { redirect: route.fullPath },
-  });
 }
 </script>
 

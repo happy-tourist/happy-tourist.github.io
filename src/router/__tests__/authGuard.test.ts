@@ -69,7 +69,7 @@ describe('authBeforeEach silent guest / Login upgrade (SC-AUTH-11…13, 11b)', (
     expect(result).toBeUndefined();
   });
 
-  it('SC-AUTH-11b: silent guest failure redirects to Login with redirect', async () => {
+  it('SC-AUTH-11b: silent guest failure on Lobby stays without Login or Lobby-only redirect', async () => {
     loginAnonymously.mockRejectedValue(new Error('network'));
     authState.error = 'network';
 
@@ -83,13 +83,28 @@ describe('authBeforeEach silent guest / Login upgrade (SC-AUTH-11…13, 11b)', (
     );
 
     expect(loginAnonymously).toHaveBeenCalledTimes(1);
-    expect(result).toEqual({
-      path: '/login',
-      query: { redirect: '/lobby' },
-    });
+    expect(result).toBe(true);
+    expect(authState.error).toBe('network');
   });
 
-  it('SC-AUTH-11b: silent guest resolve without session falls back to Login', async () => {
+  it('SC-AUTH-11b: silent guest failure on non-Lobby falls back to Lobby once, not Login', async () => {
+    loginAnonymously.mockRejectedValue(new Error('network'));
+    authState.error = 'network';
+
+    const result = await authBeforeEach(
+      route({
+        path: '/content/packs',
+        name: 'content-catalog',
+        fullPath: '/content/packs',
+        meta: { requiresAuth: true },
+      }),
+    );
+
+    expect(loginAnonymously).toHaveBeenCalledTimes(1);
+    expect(result).toBe('/lobby');
+  });
+
+  it('SC-AUTH-11b: silent guest resolve without session on non-Lobby falls back to Lobby', async () => {
     loginAnonymously.mockImplementation(() => {
       // promise ok but store still unauthenticated
       authState.isAuthenticated = false;
@@ -106,10 +121,26 @@ describe('authBeforeEach silent guest / Login upgrade (SC-AUTH-11…13, 11b)', (
     );
 
     expect(loginAnonymously).toHaveBeenCalledTimes(1);
-    expect(result).toEqual({
-      path: '/login',
-      query: { redirect: '/content/packs' },
+    expect(result).toBe('/lobby');
+  });
+
+  it('SC-AUTH-11b: silent guest resolve without session on Lobby stays (no Lobby-only redirect)', async () => {
+    loginAnonymously.mockImplementation(() => {
+      authState.isAuthenticated = false;
+      return Promise.resolve();
     });
+
+    const result = await authBeforeEach(
+      route({
+        path: '/lobby',
+        name: 'lobby',
+        fullPath: '/lobby',
+        meta: { requiresAuth: true },
+      }),
+    );
+
+    expect(loginAnonymously).toHaveBeenCalledTimes(1);
+    expect(result).toBe(true);
   });
 
   it('SC-AUTH-11: concurrent ordinary navigations share one loginAnonymously', async () => {
@@ -147,7 +178,7 @@ describe('authBeforeEach silent guest / Login upgrade (SC-AUTH-11…13, 11b)', (
     expect(r2).toBeUndefined();
   });
 
-  it('SC-AUTH-12: staff without session goes to Login with redirect, no anonymous', async () => {
+  it('SC-AUTH-12: staff without session goes to Lobby, no anonymous, not Login', async () => {
     const result = await authBeforeEach(
       route({
         path: '/support/staff',
@@ -158,13 +189,10 @@ describe('authBeforeEach silent guest / Login upgrade (SC-AUTH-11…13, 11b)', (
     );
 
     expect(loginAnonymously).not.toHaveBeenCalled();
-    expect(result).toEqual({
-      path: '/login',
-      query: { redirect: '/support/staff' },
-    });
+    expect(result).toBe('/lobby');
   });
 
-  it('SC-AUTH-12: admin without session goes to Login with redirect, no anonymous', async () => {
+  it('SC-AUTH-12: admin without session goes to Lobby, no anonymous, not Login', async () => {
     const result = await authBeforeEach(
       route({
         path: '/admin/users',
@@ -175,10 +203,7 @@ describe('authBeforeEach silent guest / Login upgrade (SC-AUTH-11…13, 11b)', (
     );
 
     expect(loginAnonymously).not.toHaveBeenCalled();
-    expect(result).toEqual({
-      path: '/login',
-      query: { redirect: '/admin/users' },
-    });
+    expect(result).toBe('/lobby');
   });
 
   it('SC-AUTH-13: anonymous authenticated may stay on Login', async () => {

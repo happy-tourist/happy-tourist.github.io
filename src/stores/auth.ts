@@ -2,6 +2,7 @@ import { defineStore, acceptHMRUpdate } from 'pinia';
 import { ref, computed } from 'vue';
 
 import { client } from '@/boot/colyseus';
+import { formatAuthError } from '@/lib/formatAuthError';
 
 const AUTH_TOKEN_KEY = 'colyseus-auth-token';
 
@@ -158,7 +159,8 @@ export const useAuthStore = defineStore('auth', () => {
     try {
       await client.auth.signInWithProvider('google');
     } catch (e) {
-      error.value = e instanceof Error ? e.message : String(e);
+      // Structured OAuth payload may live on Error.code (SC-AUTH-05/16, D3).
+      error.value = formatAuthError(e);
       throw e;
     } finally {
       loading.value = false;

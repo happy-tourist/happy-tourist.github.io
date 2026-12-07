@@ -290,7 +290,7 @@ describe('App header chrome (SC-BRAND / SC-LEAVE / crumbs)', () => {
     expect(wrapper.find('[data-test-id="header-burger"]').exists()).toBe(false);
   });
 
-  it('SC-BRAND-22: guest sees login icon instead of logout (wide)', async () => {
+  it('SC-BRAND-22: guest header has theme only, no login (wide)', async () => {
     screenLtMd.value = false;
     authState.user = { id: 'guest1', anonymous: true };
     routeState.name = 'lobby';
@@ -300,22 +300,10 @@ describe('App header chrome (SC-BRAND / SC-LEAVE / crumbs)', () => {
     await flushPromises();
     expect(wrapper.find('[data-test-id="header-account"]').exists()).toBe(false);
     expect(wrapper.find('[data-test-id="header-logout"]').exists()).toBe(false);
-    const loginBtn = wrapper.find('[data-test-id="header-login"]');
-    expect(loginBtn.exists()).toBe(true);
-    expect(loginBtn.attributes('data-icon')).toBe('login');
-    const toolbar = wrapper.find('[data-test-id="q-toolbar"]');
-    const html = toolbar.html();
-    const themeIdx = html.indexOf('header-theme');
-    const loginIdx = html.indexOf('header-login');
-    expect(themeIdx).toBeGreaterThan(-1);
-    expect(loginIdx).toBeGreaterThan(themeIdx);
-
-    await loginBtn.trigger('click');
+    expect(wrapper.find('[data-test-id="header-login"]').exists()).toBe(false);
+    expect(wrapper.find('[data-test-id="header-theme"]').exists()).toBe(true);
     expect(logout).not.toHaveBeenCalled();
-    expect(routerPush).toHaveBeenCalledWith({
-      name: 'login',
-      query: { redirect: '/lobby' },
-    });
+    expect(routerPush).not.toHaveBeenCalledWith(expect.objectContaining({ name: 'login' }));
   });
 
   it('SC-BRAND-22: auth screens omit logout and guest login', async () => {
@@ -384,7 +372,7 @@ describe('App header chrome (SC-BRAND / SC-LEAVE / crumbs)', () => {
     expect(logoutIdx).toBeGreaterThan(themeIdx);
   });
 
-  it('SC-BRAND-24: narrow burger holds login for guest', async () => {
+  it('SC-BRAND-24: narrow burger has theme only, no login for guest', async () => {
     screenLtMd.value = true;
     authState.user = { id: 'guest1', anonymous: true };
     routeState.name = 'lobby';
@@ -398,20 +386,10 @@ describe('App header chrome (SC-BRAND / SC-LEAVE / crumbs)', () => {
     expect(wrapper.find('[data-test-id="header-burger"]').exists()).toBe(true);
     expect(wrapper.find('[data-test-id="header-burger-account"]').exists()).toBe(false);
     expect(wrapper.find('[data-test-id="header-burger-logout"]').exists()).toBe(false);
+    expect(wrapper.find('[data-test-id="header-burger-login"]').exists()).toBe(false);
     expect(wrapper.find('[data-test-id="header-burger-theme"]').exists()).toBe(true);
-    const loginItem = wrapper.find('[data-test-id="header-burger-login"]');
-    expect(loginItem.exists()).toBe(true);
-    const menuHtml = wrapper.find('[data-test-id="header-burger-menu"]').html();
-    const themeIdx = menuHtml.indexOf('header-burger-theme');
-    const loginIdx = menuHtml.indexOf('header-burger-login');
-    expect(loginIdx).toBeGreaterThan(themeIdx);
-
-    await loginItem.trigger('click');
     expect(logout).not.toHaveBeenCalled();
-    expect(routerPush).toHaveBeenCalledWith({
-      name: 'login',
-      query: { redirect: '/lobby' },
-    });
+    expect(routerPush).not.toHaveBeenCalledWith(expect.objectContaining({ name: 'login' }));
   });
 
   it('SC-BRAND-19 / D21: Game and auth do not fold Acc/Theme into section burger', async () => {
@@ -662,7 +640,7 @@ describe('App header chrome (SC-BRAND / SC-LEAVE / crumbs)', () => {
     expect(appVueSrc).not.toMatch(/\.brand-logo\s*\{[^}]*height:\s*60px/);
   });
 
-  it('SC-BRAND-31: wide toolbar login/logout are icon-only with aria-label', async () => {
+  it('SC-BRAND-31: wide toolbar logout is icon-only; guest has no login control', async () => {
     screenLtMd.value = false;
     authState.user = { id: 'u1', anonymous: false };
     wrapper = mountApp();
@@ -679,12 +657,10 @@ describe('App header chrome (SC-BRAND / SC-LEAVE / crumbs)', () => {
     authState.user = { id: 'guest1', anonymous: true };
     wrapper = mountApp();
     await flushPromises();
-    const loginBtn = wrapper.find('[data-test-id="header-login"]');
-    expect(loginBtn.exists()).toBe(true);
-    expect(loginBtn.attributes('data-icon')).toBe('login');
-    expect(loginBtn.attributes('aria-label')).toBe('auth.login');
-    expect(loginBtn.text().trim()).toBe('');
-    expect(appVueSrc).not.toMatch(/data-test-id="header-login"[^>]*:label=/);
+    expect(wrapper.find('[data-test-id="header-login"]').exists()).toBe(false);
+    expect(wrapper.find('[data-test-id="header-logout"]').exists()).toBe(false);
+    expect(wrapper.find('[data-test-id="header-theme"]').exists()).toBe(true);
+    expect(appVueSrc).not.toMatch(/data-test-id="header-login"/);
   });
 
   it('SC-LEAVE-13: Game right leave is icon-only with game.leave aria', async () => {

@@ -10,17 +10,23 @@ export function resetSilentGuestInFlightForTests(): void {
   silentGuestInFlight = null;
 }
 
-function loginRedirect(to: RouteLocationNormalized): NavigationGuardReturn {
-  return {
-    path: '/login',
-    query: { redirect: to.fullPath },
-  };
+function isLobbyTarget(to: RouteLocationNormalized): boolean {
+  return to.name === 'lobby' || to.path === '/lobby';
+}
+
+/** Silent-guest fail / no-session → Lobby once; already Lobby → stay (SC-AUTH-11b). */
+function lobbyFallback(to: RouteLocationNormalized): NavigationGuardReturn {
+  if (isLobbyTarget(to)) {
+    return true;
+  }
+  return '/lobby';
 }
 
 /**
  * Auth navigation guard (SC-AUTH-11…15, 11b).
- * Silent anonymous on ordinary requiresAuth; staff/admin → Login + redirect;
- * Login bounce only for registered; other meta.guest bounce any authenticated.
+ * Silent anonymous on ordinary requiresAuth; staff/admin → Lobby (no anonymous);
+ * fail / no-session → Lobby once (never Login); Login bounce only for registered;
+ * other meta.guest bounce any authenticated.
  */
 export async function authBeforeEach(to: RouteLocationNormalized): Promise<NavigationGuardReturn> {
   const auth = useAuthStore();
@@ -28,7 +34,8 @@ export async function authBeforeEach(to: RouteLocationNormalized): Promise<Navig
 
   if (to.meta.requiresAuth && !auth.isAuthenticated) {
     if (to.meta.requiresStaff || to.meta.requiresAdmin) {
-      return loginRedirect(to);
+      // SC-AUTH-12: Lobby, not Login; no anonymous on this hop
+      return '/lobby';
     }
     try {
       if (!silentGuestInFlight) {
@@ -39,11 +46,11 @@ export async function authBeforeEach(to: RouteLocationNormalized): Promise<Navig
       await silentGuestInFlight;
       // Defensive: SDK must leave a session; otherwise fall back (SC-AUTH-11b).
       if (!auth.isAuthenticated) {
-        return loginRedirect(to);
+        return lobbyFallback(to);
       }
     } catch {
       // error already in store (SC-AUTH-11b)
-      return loginRedirect(to);
+      return lobbyFallback(to);
     }
   }
 
