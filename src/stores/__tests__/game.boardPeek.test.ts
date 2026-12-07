@@ -338,8 +338,12 @@ describe('game store board/peek/pieces (SC-BOARD-42/46, SC-PIECE-51/52)', () => 
     expect(game.mySeat?.pieces[0]?.remainingTurns).toBe(3);
     expect(game.mySeat?.pieces[0]?.trapped).toBe(true);
     expect(game.unfinishedBoardPieces[0]?.remainingTurns).toBe(3);
+    // Own seat schema mirror arms knowledgeSynced (scores authoritative — D7).
+    expect(game.knowledgeSynced).toBe(true);
+    expect(game.knowledgeDelivered).toBe(0);
+    expect(game.knowledgePieces).toEqual({});
 
-    expect(game.knowledgeSynced).toBe(false);
+    // Optional private write-through + outcome (schema still wins on next mirror).
     room._emit('knowledge', { delivered: 4, pieces: { '0': 2, '1': 0 } });
     expect(game.knowledgeDelivered).toBe(4);
     expect(game.knowledgePieces).toEqual({ '0': 2 });
@@ -367,13 +371,15 @@ describe('game store board/peek/pieces (SC-BOARD-42/46, SC-PIECE-51/52)', () => 
       {
         sessionId: 's1',
         touristId: 1,
-        pieces: [{ pieceId: '1', row: 3, col: 3, finished: false, trapped: false }],
+        pieces: [{ pieceId: '1', row: 3, col: 3, finished: false, trapped: false, knowledge: 0 }],
         connected: true,
         reconnectUntil: 0,
         ready: false,
         finishPlace: 0,
         timeExpired: false,
         isBot: false,
+        deliveredKnowledge: 0,
+        deliveredAt: 0,
       },
     ];
 

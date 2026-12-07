@@ -538,10 +538,10 @@ describe('GamePage focus @3 + knowledge HUD (SC-PRESENCE-30…33/37/50…56)', (
     wrapper.unmount();
   });
 
-  it('SC-PRESENCE-52: strip knowledge TR + lightbulb; no board yellow badge', async () => {
+  it('SC-PRESENCE-52 / SC-PRESENCE-71 / SC-BOARD-95: strip TR + board TL yellow carried', async () => {
     seedPlaying({
       pieces: [
-        { pieceId: '0', row: 3, col: 3, finished: false, trapped: false },
+        { pieceId: '0', row: 3, col: 3, finished: false, trapped: false, knowledge: 2 },
         { pieceId: '1', row: 3, col: 4, finished: false, trapped: false },
       ],
       knowledgePieces: { '0': 2 },
@@ -550,12 +550,20 @@ describe('GamePage focus @3 + knowledge HUD (SC-PRESENCE-30…33/37/50…56)', (
     const wrapper = mountPage();
     await flushPromises();
 
-    expect(wrapper.find('[data-testid="piece-knowledge-badge"]').exists()).toBe(false);
+    const boardBadge = wrapper.find('[data-testid="piece-knowledge-badge"]');
+    expect(boardBadge.exists()).toBe(true);
+    expect(boardBadge.text()).toContain('2');
+    expect(boardBadge.find('[data-name="lightbulb"]').exists()).toBe(true);
+    expect(boardBadge.classes()).toContain('piece-badge--knowledge');
+    expect(pageSrc).toMatch(/\.piece\s+\.piece-badge--knowledge\s*\{[^}]*left:\s*0/s);
+
     const strip = wrapper.find('[data-testid="strip-knowledge-badge"]');
     expect(strip.exists()).toBe(true);
     expect(strip.text()).toContain('2');
     expect(strip.find('[data-name="lightbulb"]').exists()).toBe(true);
     expect(strip.find('[data-name="mdi-lightbulb-on"]').exists()).toBe(false);
+    expect(pageSrc).toMatch(/\.my-tourist-slot\s+\.piece-badge--knowledge\s*\{[^}]*right:\s*0/s);
+
     const avatarIcon = wrapper.find('[data-testid="knowledge-counter"] [data-name="lightbulb"]');
     expect(avatarIcon.exists()).toBe(true);
     expect(pageSrc).not.toMatch(/mdi-lightbulb/);
@@ -564,8 +572,270 @@ describe('GamePage focus @3 + knowledge HUD (SC-PRESENCE-30…33/37/50…56)', (
     wrapper.unmount();
   });
 
+  it('SC-PRESENCE-70: opponent avatar shows delivered + lightbulb', async () => {
+    seedPlaying({
+      pieces: [{ pieceId: '0', row: 3, col: 3, finished: false, trapped: false }],
+      knowledgeDelivered: 4,
+      seats: [
+        {
+          ...baseSeat([{ pieceId: '0', row: 3, col: 3, finished: false, trapped: false }], 's1', 1),
+          deliveredKnowledge: 4,
+        },
+        {
+          ...baseSeat([{ pieceId: '0', row: 5, col: 5, finished: false, trapped: false }], 's2', 2),
+          deliveredKnowledge: 9,
+        },
+      ],
+    });
+    const wrapper = mountPage();
+    await flushPromises();
+
+    const own = wrapper.find('[data-testid="knowledge-counter"] .knowledge-value');
+    expect(own.exists()).toBe(true);
+    expect(own.text()).toBe('4');
+
+    const opponent = wrapper.find(
+      '[data-testid="presence-knowledge-counter"][data-session-id="s2"]',
+    );
+    expect(opponent.exists()).toBe(true);
+    expect(opponent.find('.knowledge-value').text()).toBe('9');
+    expect(opponent.find('[data-name="lightbulb"]').exists()).toBe(true);
+    expect(wrapper.find('.presence-budgets').exists()).toBe(false);
+    expect(wrapper.findAll('.budget-counter')).toHaveLength(0);
+
+    wrapper.unmount();
+  });
+
+  it('SC-PRESENCE-71: spectator sees board TL carried for other seat pieces', async () => {
+    const game = useGameStore();
+    game.$patch({
+      room: { roomId: 'r1' } as never,
+      roomId: 'r1',
+      sessionId: 'spectator',
+      phase: 'playing',
+      status: 'playing',
+      started: true,
+      maxSeats: 2,
+      currentTurnSessionId: 's1',
+      turnBudgetSeconds: 60,
+      turnUntil: Date.now() + 60_000,
+      grid: touristLayoutGrid(),
+      touristsPerPlayer: 1,
+      packTitle: 'Пак',
+      seats: [
+        {
+          ...baseSeat(
+            [{ pieceId: '0', row: 3, col: 3, finished: false, trapped: false, knowledge: 2 }],
+            's1',
+            1,
+          ),
+          deliveredKnowledge: 1,
+        },
+        {
+          ...baseSeat([], 's2', 2),
+          deliveredKnowledge: 5,
+        },
+      ],
+      knowledgeDelivered: 0,
+      knowledgePieces: {},
+      knowledgeSynced: true,
+      flippedCells: [],
+      answerCards: [],
+      openPeek: null,
+      removedTaskKeys: [],
+      holdingGrilleKeys: [],
+      revealingCatapultKeys: [],
+      brokenCatapultKeys: [],
+    });
+    const wrapper = mountPage();
+    await flushPromises();
+
+    const boardBadge = wrapper.find('[data-testid="piece-knowledge-badge"]');
+    expect(boardBadge.exists()).toBe(true);
+    expect(boardBadge.text()).toContain('2');
+    expect(wrapper.find('.game-hud').exists()).toBe(false);
+    expect(wrapper.findAll('[data-testid="presence-knowledge-counter"]')).toHaveLength(2);
+
+    wrapper.unmount();
+  });
+
   it('SC-FINISH-34: cut copy uses «которые успели» not «что успели»', () => {
     expect(enUS.game.knowledgeDeliveredModalCut).toMatch(/которые успели/);
     expect(enUS.game.knowledgeDeliveredModalCut).not.toMatch(/что успели/);
+  });
+
+  it('SC-FINISH-40: first full finisher sees provisional place 1 when leading', async () => {
+    expect(enUS.game.knowledgeStandingsProvisional).toMatch(/Пока/);
+    expect(enUS.game.knowledgeStandingsProvisional).toMatch(/\{place\}/);
+    expect(enUS.game.knowledgeStandingsProvisional).toMatch(/\{n\}/);
+
+    const game = seedPlaying({
+      pieces: [
+        { pieceId: '0', row: 4, col: 4, finished: true, trapped: false },
+        { pieceId: '1', row: 4, col: 4, finished: true, trapped: false },
+      ],
+      knowledgeDelivered: 6,
+      finishPlace: 0,
+      maxSeats: 3,
+      seats: [
+        {
+          ...baseSeat(
+            [
+              { pieceId: '0', row: 4, col: 4, finished: true, trapped: false },
+              { pieceId: '1', row: 4, col: 4, finished: true, trapped: false },
+            ],
+            's1',
+            1,
+          ),
+          deliveredKnowledge: 6,
+          deliveredAt: 100,
+          finishPlace: 0,
+        },
+        {
+          ...baseSeat([], 's2', 2),
+          deliveredKnowledge: 2,
+          deliveredAt: 50,
+          finishPlace: 0,
+        },
+        {
+          ...baseSeat([], 's3', 3),
+          deliveredKnowledge: 1,
+          deliveredAt: 40,
+          finishPlace: 0,
+        },
+      ],
+    });
+    game.knowledgeOutcome = 'finish';
+    const wrapper = mountPage();
+    await flushPromises();
+
+    const seat = game.seats.find((s) => s.sessionId === 's1')!;
+    seat.finishPlace = 1;
+    await flushPromises();
+
+    const modal = wrapper.find('[data-testid="knowledge-delivered-modal"]');
+    expect(modal.exists()).toBe(true);
+    expect(modal.find('[data-test-id="knowledge-standings-table"]').exists()).toBe(true);
+    const place = modal.find('[data-test-id="knowledge-standings-place"]');
+    expect(place.exists()).toBe(true);
+    expect(place.text()).toContain('game.knowledgeStandingsProvisional');
+    expect(place.text()).not.toContain('game.knowledgeStandingsFinal');
+    expect(modal.find('[data-test-id="knowledge-standings-row-s1"]').attributes('data-place')).toBe(
+      '1',
+    );
+    expect(game.seats.filter((s) => s.finishPlace === 0)).toHaveLength(2);
+
+    wrapper.unmount();
+  });
+
+  it('SC-FINISH-41: cut seat sees final standings table by delivered', async () => {
+    expect(enUS.game.knowledgeStandingsFinal).not.toMatch(/Пока/);
+    expect(enUS.game.knowledgeStandingsFinal).toMatch(/\{place\}/);
+
+    const game = seedPlaying({
+      pieces: [
+        { pieceId: '0', row: 4, col: 4, finished: true, trapped: false },
+        { pieceId: '1', row: 3, col: 3, finished: true, trapped: false },
+      ],
+      knowledgeDelivered: 1,
+      finishPlace: 0,
+      maxSeats: 2,
+      seats: [
+        {
+          ...baseSeat(
+            [
+              { pieceId: '0', row: 4, col: 4, finished: true, trapped: false },
+              { pieceId: '1', row: 3, col: 3, finished: true, trapped: false },
+            ],
+            's1',
+            1,
+          ),
+          deliveredKnowledge: 1,
+          deliveredAt: 200,
+          finishPlace: 0,
+        },
+        {
+          ...baseSeat(
+            [
+              { pieceId: '0', row: 4, col: 4, finished: true, trapped: false },
+              { pieceId: '1', row: 4, col: 4, finished: true, trapped: false },
+            ],
+            's2',
+            2,
+          ),
+          deliveredKnowledge: 5,
+          deliveredAt: 100,
+          finishPlace: 1,
+        },
+      ],
+    });
+    game.knowledgeOutcome = 'cut';
+    const wrapper = mountPage();
+    await flushPromises();
+
+    const seat = game.seats.find((s) => s.sessionId === 's1')!;
+    seat.finishPlace = 1;
+    await flushPromises();
+
+    const modal = wrapper.find('[data-testid="knowledge-delivered-modal"]');
+    expect(modal.exists()).toBe(true);
+    expect(modal.text()).toContain('game.knowledgeDeliveredModalCut');
+    expect(modal.find('[data-test-id="knowledge-standings-table"]').exists()).toBe(true);
+    const place = modal.find('[data-test-id="knowledge-standings-place"]');
+    expect(place.exists()).toBe(true);
+    expect(place.text()).toContain('game.knowledgeStandingsFinal');
+    expect(place.text()).not.toContain('game.knowledgeStandingsProvisional');
+    // B delivered 1, A delivered 5 → places 2 then 1.
+    expect(modal.find('[data-test-id="knowledge-standings-row-s2"]').attributes('data-place')).toBe(
+      '1',
+    );
+    expect(modal.find('[data-test-id="knowledge-standings-row-s1"]').attributes('data-place')).toBe(
+      '2',
+    );
+    expect(modal.find('[data-test-id="knowledge-standings-row-s1"]').text()).toContain('1');
+
+    wrapper.unmount();
+  });
+
+  it('SC-FINISH-33: solo knowledge modal omits standings table and place line', async () => {
+    const game = seedPlaying({
+      pieces: [
+        { pieceId: '0', row: 4, col: 4, finished: true, trapped: false },
+        { pieceId: '1', row: 4, col: 4, finished: true, trapped: false },
+      ],
+      knowledgeDelivered: 4,
+      finishPlace: 0,
+      maxSeats: 1,
+      seats: [
+        {
+          ...baseSeat(
+            [
+              { pieceId: '0', row: 4, col: 4, finished: true, trapped: false },
+              { pieceId: '1', row: 4, col: 4, finished: true, trapped: false },
+            ],
+            's1',
+            1,
+          ),
+          deliveredKnowledge: 4,
+          deliveredAt: 10,
+          finishPlace: 0,
+        },
+      ],
+    });
+    game.knowledgeOutcome = 'finish';
+    const wrapper = mountPage();
+    await flushPromises();
+
+    const seat = game.seats.find((s) => s.sessionId === 's1')!;
+    seat.finishPlace = 1;
+    await flushPromises();
+
+    const modal = wrapper.find('[data-testid="knowledge-delivered-modal"]');
+    expect(modal.exists()).toBe(true);
+    expect(modal.text()).toContain('game.knowledgeDeliveredModal');
+    expect(modal.find('[data-test-id="knowledge-standings-table"]').exists()).toBe(false);
+    expect(modal.find('[data-test-id="knowledge-standings-place"]').exists()).toBe(false);
+
+    wrapper.unmount();
   });
 });

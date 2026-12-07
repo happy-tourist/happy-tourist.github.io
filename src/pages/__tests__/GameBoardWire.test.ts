@@ -514,7 +514,7 @@ describe('GamePage board / peek / strip (SC-BOARD-42/46/49/50…54, SC-PIECE-52)
     wrapper.unmount();
   });
 
-  it('SC-BOARD-85 / SC-PRESENCE-52: red TR grille above overlay; knowledge strip-only', async () => {
+  it('SC-BOARD-85 / SC-BOARD-95 / SC-PRESENCE-52: grille TR + board TL knowledge coexist', async () => {
     const game = seedPlayingSeat(2);
     game.$patch({
       seats: [
@@ -522,8 +522,24 @@ describe('GamePage board / peek / strip (SC-BOARD-42/46/49/50…54, SC-PIECE-52)
           sessionId: 's1',
           touristId: 1,
           pieces: [
-            { pieceId: '0', row: 3, col: 3, finished: false, trapped: true, remainingTurns: 3 },
-            { pieceId: '1', row: 3, col: 4, finished: false, trapped: false, remainingTurns: 0 },
+            {
+              pieceId: '0',
+              row: 3,
+              col: 3,
+              finished: false,
+              trapped: true,
+              remainingTurns: 2,
+              knowledge: 1,
+            },
+            {
+              pieceId: '1',
+              row: 3,
+              col: 4,
+              finished: false,
+              trapped: false,
+              remainingTurns: 0,
+              knowledge: 2,
+            },
           ],
           connected: true,
           reconnectUntil: 0,
@@ -534,7 +550,7 @@ describe('GamePage board / peek / strip (SC-BOARD-42/46/49/50…54, SC-PIECE-52)
         },
       ],
       holdingGrilleKeys: ['3,3'],
-      knowledgePieces: { '1': 2 },
+      knowledgePieces: { '0': 1, '1': 2 },
     });
 
     const wrapper = mountPage();
@@ -542,19 +558,23 @@ describe('GamePage board / peek / strip (SC-BOARD-42/46/49/50…54, SC-PIECE-52)
 
     const boardBadge = wrapper.find('[data-testid="piece-grille-badge"]');
     expect(boardBadge.exists()).toBe(true);
-    expect(boardBadge.text()).toBe('3');
+    expect(boardBadge.text()).toBe('2');
     expect(boardBadge.classes()).toContain('piece-badge--grille');
     expect(boardBadge.classes()).toContain('piece-badge--board-overlay');
 
     const stripBadge = wrapper.find('[data-testid="strip-grille-badge"]');
     expect(stripBadge.exists()).toBe(true);
-    expect(stripBadge.text()).toBe('3');
+    expect(stripBadge.text()).toBe('2');
 
-    // Carried knowledge: strip TR only — no board yellow badge (SC-PRESENCE-52 / D9).
-    expect(wrapper.find('[data-testid="piece-knowledge-badge"]').exists()).toBe(false);
+    const boardKnowledge = wrapper.findAll('[data-testid="piece-knowledge-badge"]');
+    expect(boardKnowledge.length).toBeGreaterThanOrEqual(2);
+    expect(boardKnowledge.map((n) => n.text()).join(' ')).toMatch(/1/);
+    expect(boardKnowledge.map((n) => n.text()).join(' ')).toMatch(/2/);
+    expect(boardKnowledge[0]!.classes()).toContain('piece-badge--knowledge');
+
     const stripKnowledge = wrapper.find('[data-testid="strip-knowledge-badge"]');
     expect(stripKnowledge.exists()).toBe(true);
-    expect(stripKnowledge.text()).toContain('2');
+    expect(stripKnowledge.text()).toContain('1');
     expect(stripKnowledge.classes()).toContain('piece-badge--knowledge');
 
     const { readFileSync } = await import('node:fs');
@@ -562,6 +582,7 @@ describe('GamePage board / peek / strip (SC-BOARD-42/46/49/50…54, SC-PIECE-52)
     const pageSrc = readFileSync(path.resolve(__dirname, '../GamePage.vue'), 'utf8');
     expect(pageSrc).toMatch(/\.piece-badge--grille\s*\{[^}]*z-index:\s*4/s);
     expect(pageSrc).toMatch(/\.piece-badge--board-overlay\s*\{[^}]*z-index:\s*4/s);
+    expect(pageSrc).toMatch(/\.piece\s+\.piece-badge--knowledge\s*\{[^}]*left:\s*0/s);
     expect(pageSrc).toMatch(/name="lightbulb"/);
     expect(pageSrc).not.toMatch(/mdi-lightbulb/);
 

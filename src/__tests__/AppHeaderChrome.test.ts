@@ -54,6 +54,26 @@ const {
     isMySeatFinished: false,
     isMySeatTimeExpired: false,
     consentedLeaving: false,
+    maxSeats: 2,
+    sessionId: 's1' as string | null,
+    seats: [] as {
+      sessionId: string;
+      touristId: number;
+      isBot: boolean;
+      deliveredKnowledge: number;
+      deliveredAt: number;
+      finishPlace: number;
+      timeExpired: boolean;
+    }[],
+    knowledgeStandings: [] as {
+      sessionId: string;
+      touristId: number;
+      isBot: boolean;
+      deliveredKnowledge: number;
+      deliveredAt: number;
+      finishPlace: number;
+      timeExpired: boolean;
+    }[],
     peekStatusFlash: null as {
       kind: 'correct' | 'wrong' | 'timeout';
       until: number;
@@ -193,12 +213,18 @@ const stubs = {
     template:
       '<span class="crumb" v-bind="$attrs" :data-to="to ? JSON.stringify(to) : undefined" @click="$emit(\'click\', $event)">{{ label }}</span>',
   },
-  'q-dialog': { template: '<div><slot /></div>' },
+  'q-dialog': {
+    props: ['modelValue'],
+    template: '<div v-if="modelValue !== false" class="q-dialog-stub"><slot /></div>',
+  },
   'q-card': { template: '<div><slot /></div>' },
   'q-card-section': { template: '<div><slot /></div>' },
   'q-card-actions': { template: '<div><slot /></div>' },
+  'q-icon': { template: '<i :data-name="name" />', props: ['name', 'size'] },
   'q-banner': true,
   'router-view': { template: '<div />' },
+  // Real shared table (D5) — reads mocked game.knowledgeStandings.
+  GameKnowledgeStandingsTable: false,
 };
 
 function mountApp() {
@@ -241,6 +267,10 @@ describe('App header chrome (SC-BRAND / SC-LEAVE / crumbs)', () => {
     gameState.currentTurnSessionId = null;
     gameState.isMyTurn = false;
     gameState.mySeat = null;
+    gameState.maxSeats = 2;
+    gameState.sessionId = 's1';
+    gameState.seats = [];
+    gameState.knowledgeStandings = [];
     gameState.peekStatusFlash = null;
     contentState.pack = { id: 'p1', title: 'Пак Альфа' };
     contentState.staffPreview = null;
@@ -738,6 +768,148 @@ describe('App header chrome (SC-BRAND / SC-LEAVE / crumbs)', () => {
     status = await remountStatus();
     expect(status.text()).toBe('Ваш ход');
     expect(status.classes()).not.toContain('text-warning');
+  });
+
+  it('SC-PRESENCE-72: header list opens standings table for multi-seat', async () => {
+    routeState.name = 'game';
+    routeState.params = { roomId: 'r1' };
+    routeState.path = '/game/r1';
+    routeState.fullPath = '/game/r1';
+    gameState.phase = 'playing';
+    gameState.status = 'playing';
+    gameState.maxSeats = 3;
+    gameState.knowledgeStandings = [
+      {
+        sessionId: 's2',
+        touristId: 2,
+        isBot: false,
+        deliveredKnowledge: 5,
+        deliveredAt: 100,
+        finishPlace: 0,
+        timeExpired: false,
+      },
+      {
+        sessionId: 's1',
+        touristId: 1,
+        isBot: true,
+        deliveredKnowledge: 2,
+        deliveredAt: 50,
+        finishPlace: 0,
+        timeExpired: false,
+      },
+    ];
+    wrapper = mountApp();
+    await flushPromises();
+
+    const btn = wrapper.find('[data-test-id="header-standings"]');
+    expect(btn.exists()).toBe(true);
+    expect(btn.attributes('data-icon')).toBe('list');
+    expect(btn.attributes('aria-label')).toBe('game.standingsOpenAria');
+    expect(wrapper.find('[data-test-id="standings-modal"]').exists()).toBe(false);
+
+    await btn.trigger('click');
+    await flushPromises();
+
+    const modal = wrapper.find('[data-test-id="standings-modal"]');
+    expect(modal.exists()).toBe(true);
+    const table = modal.find('[data-test-id="knowledge-standings-table"]');
+    expect(table.exists()).toBe(true);
+    const rows = table.findAll('[data-session-id]');
+    expect(rows).toHaveLength(2);
+    expect(rows[0]!.attributes('data-session-id')).toBe('s2');
+    expect(rows[0]!.attributes('data-place')).toBe('1');
+    expect(rows[0]!.text()).toContain('5');
+    expect(rows[1]!.attributes('data-session-id')).toBe('s1');
+    expect(rows[1]!.attributes('data-place')).toBe('2');
+    expect(rows[1]!.text()).toContain('2');
+    expect(rows[1]!.text()).toContain('game.presenceAi');
+    expect(table.findAll('[data-name="lightbulb"]')).toHaveLength(2);
+  });
+
+  it('SC-PRESENCE-73: solo room hides standings control', async () => {
+    routeState.name = 'game';
+    routeState.params = { roomId: 'r1' };
+    routeState.path = '/game/r1';
+    routeState.fullPath = '/game/r1';
+    gameState.phase = 'playing';
+    gameState.status = 'playing';
+    gameState.maxSeats = 1;
+    gameState.knowledgeStandings = [
+      {
+        sessionId: 's1',
+        touristId: 1,
+        isBot: false,
+        deliveredKnowledge: 3,
+        deliveredAt: 1,
+        finishPlace: 0,
+        timeExpired: false,
+      },
+    ];
+    wrapper = mountApp();
+    await flushPromises();
+    expect(wrapper.find('[data-test-id="header-standings"]').exists()).toBe(false);
+    expect(wrapper.find('[data-test-id="standings-modal"]').exists()).toBe(false);
+  });
+
+  it('SC-PRESENCE-72: waiting phase hides standings control even when multi', async () => {
+    routeState.name = 'game';
+    routeState.params = { roomId: 'r1' };
+    routeState.path = '/game/r1';
+    routeState.fullPath = '/game/r1';
+    gameState.phase = 'waiting';
+    gameState.status = 'waiting';
+    gameState.maxSeats = 3;
+    wrapper = mountApp();
+    await flushPromises();
+    expect(wrapper.find('[data-test-id="header-standings"]').exists()).toBe(false);
+  });
+
+  it('SC-PRESENCE-74: spectator can open the same standings table', async () => {
+    routeState.name = 'game';
+    routeState.params = { roomId: 'r1' };
+    routeState.path = '/game/r1';
+    routeState.fullPath = '/game/r1';
+    gameState.phase = 'playing';
+    gameState.status = 'playing';
+    gameState.maxSeats = 2;
+    gameState.isSeated = false;
+    gameState.mySeat = null;
+    gameState.sessionId = 'spectator';
+    gameState.knowledgeStandings = [
+      {
+        sessionId: 's1',
+        touristId: 1,
+        isBot: false,
+        deliveredKnowledge: 4,
+        deliveredAt: 10,
+        finishPlace: 0,
+        timeExpired: false,
+      },
+      {
+        sessionId: 's2',
+        touristId: 2,
+        isBot: false,
+        deliveredKnowledge: 1,
+        deliveredAt: 20,
+        finishPlace: 0,
+        timeExpired: false,
+      },
+    ];
+    wrapper = mountApp();
+    await flushPromises();
+
+    const btn = wrapper.find('[data-test-id="header-standings"]');
+    expect(btn.exists()).toBe(true);
+    await btn.trigger('click');
+    await flushPromises();
+
+    const table = wrapper.find('[data-test-id="knowledge-standings-table"]');
+    expect(table.exists()).toBe(true);
+    const rows = table.findAll('[data-session-id]');
+    expect(rows[0]!.attributes('data-session-id')).toBe('s1');
+    expect(rows[0]!.text()).toContain('4');
+    expect(rows[1]!.attributes('data-session-id')).toBe('s2');
+    expect(rows[1]!.text()).toContain('1');
   });
 });
 

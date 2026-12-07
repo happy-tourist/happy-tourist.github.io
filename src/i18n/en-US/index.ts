@@ -658,6 +658,15 @@ export default {
     knowledgeDeliveredModalCut:
       'Соперники финишировали. Ваши туристы, которые успели, доставили {n} знаний',
     knowledgeDeliveredModalOk: 'ОК',
+    /** Header list opens standings (D5 / SC-PRESENCE-72); aria only. */
+    standingsOpenAria: 'Таблица мест',
+    /**
+     * Multi knowledge-modal place line — provisional while others eligible (D6 / SC-FINISH-40).
+     * `{place}` from live standings; `{n}` = public delivered. Not schema finishPlace.
+     */
+    knowledgeStandingsProvisional: 'Пока {place}-е место — доставлено {n} знаний',
+    /** Final place when no eligible seats remain (D6 / SC-FINISH-41) — no «пока». */
+    knowledgeStandingsFinal: '{place}-е место — доставлено {n} знаний',
     /** a11y for strip finish icon. */
     finishStripAria: 'Финиш',
     /** Own delivered knowledge counter beside avatar (SC-PRESENCE-50). */

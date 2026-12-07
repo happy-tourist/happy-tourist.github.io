@@ -13,13 +13,27 @@
       </div>
     </div>
 
-    <!-- Full finish / penultimate cut: delivered knowledge; distinct i18n by outcome (SC-FINISH-31/32/34). -->
+    <!-- Full finish / penultimate cut: delivered knowledge; distinct i18n by outcome (SC-FINISH-31/32/34).
+         Multi: live provisional/final place + shared standings table (D5/D6 / SC-FINISH-40/41). -->
     <q-dialog v-model="knowledgeModalOpen" persistent>
       <q-card style="min-width: 280px" data-testid="knowledge-delivered-modal">
         <q-card-section>
           <div class="text-h6 text-center">
             {{ $t(knowledgeModalI18nKey, { n: game.knowledgeDelivered }) }}
           </div>
+          <div
+            v-if="showKnowledgeStandingsInModal && knowledgeStandingsPlaceLineKey"
+            class="text-body1 text-center q-mt-sm"
+            data-test-id="knowledge-standings-place"
+          >
+            {{
+              $t(knowledgeStandingsPlaceLineKey, {
+                place: localStandingsPlace,
+                n: game.knowledgeDelivered,
+              })
+            }}
+          </div>
+          <GameKnowledgeStandingsTable v-if="showKnowledgeStandingsInModal" class="q-mt-md" />
         </q-card-section>
         <q-card-actions align="right">
           <q-btn color="primary" :label="$t('game.knowledgeDeliveredModalOk')" v-close-popup />
@@ -133,6 +147,7 @@
           v-for="marker in topPresenceMarkers"
           :key="`top-presence-${marker.sessionId}`"
           class="presence-slot"
+          :class="{ 'presence-slot--with-knowledge': showPresenceKnowledge }"
         >
           <div class="presence-marker">
             <q-circular-progress
@@ -176,6 +191,23 @@
               </div>
             </div>
           </div>
+          <!-- Public delivered on every avatar (SC-PRESENCE-50/70/71). -->
+          <div v-if="showPresenceKnowledge" class="presence-knowledge">
+            <div
+              class="knowledge-counter"
+              data-testid="presence-knowledge-counter"
+              :data-session-id="marker.sessionId"
+              :aria-label="$t('game.knowledgeCounterAria')"
+            >
+              <q-icon
+                name="lightbulb"
+                size="16px"
+                class="knowledge-counter__icon"
+                aria-hidden="true"
+              />
+              <span class="knowledge-value">{{ marker.deliveredKnowledge }}</span>
+            </div>
+          </div>
         </div>
       </div>
 
@@ -217,7 +249,15 @@
           @transitionend="onPieceTransitionEnd($event)"
         >
           <img class="piece__img" :src="touristSrc(piece.touristId)" alt="" />
-          <!-- Board carried-knowledge badge retired — strip TR only (SC-PRESENCE-52 / D9). -->
+          <!-- Public yellow carried TL + lightbulb (SC-BOARD-95 / SC-PRESENCE-52/71). -->
+          <span
+            v-if="(piece.knowledge ?? 0) > 0"
+            class="piece-badge piece-badge--knowledge"
+            data-testid="piece-knowledge-badge"
+          >
+            <q-icon name="lightbulb" size="12px" aria-hidden="true" />
+            {{ piece.knowledge }}
+          </span>
         </div>
         <!-- Revealed holding grilles — drop/rise for all clients (SC-BOARD-17…19). -->
         <img
@@ -329,7 +369,7 @@
                   >
                     {{ stripGrilleRemaining(pieceId) }}
                   </span>
-                  <!-- Carried knowledge strip TR + lightbulb only (SC-PRESENCE-52 / D9). -->
+                  <!-- Own strip TR yellow carried + lightbulb (SC-PRESENCE-52). -->
                   <span
                     v-if="stripPieceKnowledge(pieceId) > 0"
                     class="piece-badge piece-badge--knowledge"
@@ -360,7 +400,7 @@
                     canSendSay(item.marker) ||
                     canShowReady(item.marker) ||
                     canShowFocusControl ||
-                    showOwnKnowledge(item.marker),
+                    showPresenceKnowledge,
                 }"
               >
                 <!-- Sibling rings + avatar (SC-PRESENCE-04/10/11/12/13).
@@ -461,8 +501,8 @@
                 </div>
               </div>
 
-              <!-- Delivered knowledge + lightbulb beside own avatar (SC-PRESENCE-50/51 / D9). -->
-              <div v-if="showOwnKnowledge(item.marker)" class="presence-knowledge">
+              <!-- Own delivered + lightbulb to the right (SC-PRESENCE-50/51/70). -->
+              <div v-if="showPresenceKnowledge" class="presence-knowledge">
                 <div
                   class="knowledge-counter"
                   data-testid="knowledge-counter"
@@ -512,8 +552,10 @@ import boardFocusIcon from '@/assets/board/focus.png';
 import boardRescueIcon from '@/assets/board/rescue.png';
 import boardSayIcon from '@/assets/board/say.png';
 // peek.png / push.png / end-turn.png retired (SC-BOARD-84 / SC-MOVE-114 / SC-PRESENCE-55).
+import GameKnowledgeStandingsTable from '@/components/GameKnowledgeStandingsTable.vue';
 import {
   useGameStore,
+  countEligibleSeats,
   type GamePiece,
   type GameSeat,
   type SayEvent,
@@ -601,6 +643,8 @@ interface BoardPiece {
   trapped?: boolean;
   /** Public grille countdown (SC-BOARD-85). */
   remainingTurns?: number;
+  /** Public carried knowledge for board TL badge (SC-BOARD-95 / SC-PRESENCE-71). */
+  knowledge?: number;
   /** True while slide+fade after finish — still in DOM, not selectable. */
   disappearing?: boolean;
 }
@@ -666,6 +710,8 @@ interface PresenceMarker {
   finishPlace: number;
   /** Synced AI seat — caption under avatar (SC-PRESENCE-60 / D4). */
   isBot: boolean;
+  /** Public delivered total for avatar counter (SC-PRESENCE-50/70). */
+  deliveredKnowledge: number;
 }
 
 /** Bottom HUD items: seated own marker + optional strip (SC-PRESENCE-02/22). */
@@ -717,7 +763,6 @@ const {
   isMyTurn,
   canSendReady,
   isPlaying,
-  isSeated,
   isMySeatFinished,
   isMySeatTimeExpired,
   myFinishedStripPieceIds,
@@ -823,6 +868,31 @@ const knowledgeModalI18nKey = computed(() =>
     : 'game.knowledgeDeliveredModal',
 );
 
+/** Embed standings only for multi rooms (D5 / SC-FINISH-33). */
+const showKnowledgeStandingsInModal = computed(() => Number(game.maxSeats) >= 2);
+
+/**
+ * Live 1-based place from public standings for the local seat (D6 / SC-FINISH-34/40).
+ * Not schema `finishPlace`.
+ */
+const localStandingsPlace = computed(() => {
+  const idx = game.knowledgeStandings.findIndex((s) => s.sessionId === game.sessionId);
+  return idx >= 0 ? idx + 1 : 0;
+});
+
+/**
+ * Provisional while any other eligible seat remains; final when party over (D6).
+ * Live-bound so same-tick penultimate cut drops «пока».
+ */
+const knowledgeStandingsPlaceLineKey = computed(() => {
+  if (!showKnowledgeStandingsInModal.value || localStandingsPlace.value < 1) {
+    return null;
+  }
+  return countEligibleSeats(game.seats) >= 1
+    ? 'game.knowledgeStandingsProvisional'
+    : 'game.knowledgeStandingsFinal';
+});
+
 /** Revealed grille overlays with drop/rise phases (SC-BOARD-18/19). */
 const grilleOverlays = ref<GrilleOverlay[]>([]);
 const grilleTimers = new Map<string, ReturnType<typeof setTimeout>>();
@@ -918,15 +988,8 @@ const stripPieceIds = computed((): string[] => {
   return mySeat.value.pieces.map((p) => p.pieceId);
 });
 
-/** Own delivered knowledge beside avatar (SC-PRESENCE-50) — private payload only. */
-function showOwnKnowledge(marker: PresenceMarker): boolean {
-  return (
-    isPlaying.value &&
-    isSeated.value &&
-    Boolean(game.sessionId) &&
-    marker.sessionId === game.sessionId
-  );
-}
+/** Public delivered beside every occupied avatar while playing (SC-PRESENCE-50/70). */
+const showPresenceKnowledge = computed((): boolean => isPlaying.value && game.seats.length > 0);
 
 function pushKnowledgeFall(delta: number) {
   if (delta <= 0) {
@@ -984,6 +1047,7 @@ const boardPieces = computed((): BoardPiece[] => {
         // Finished rows never show trap chrome; own click may clip before sync finished.
         trapped: piece.finished ? false : piece.trapped,
         remainingTurns: piece.finished ? 0 : (piece.remainingTurns ?? 0),
+        knowledge: piece.finished ? 0 : (piece.knowledge ?? 0),
         disappearing: Boolean(clip && travelClipIsDisappearing(clip)),
       });
     }
@@ -1334,10 +1398,16 @@ function stripGrilleRemaining(pieceId: string): number {
   return n > 0 ? n : 0;
 }
 
+/** Own strip TR carried — schema piece.knowledge authoritative (D7 / SC-PRESENCE-52). */
 function stripPieceKnowledge(pieceId: string): number {
   if (isStripSlotFinished(pieceId)) {
     return 0;
   }
+  const fromSeat = mySeat.value?.pieces.find((p) => p.pieceId === pieceId)?.knowledge;
+  if (typeof fromSeat === 'number' && fromSeat > 0) {
+    return fromSeat;
+  }
+  // Optional private write-through before next schema mirror.
   const n = game.knowledgePieces[pieceId];
   return typeof n === 'number' && n > 0 ? n : 0;
 }
@@ -1889,6 +1959,7 @@ function toMarker(seat: GameSeat): PresenceMarker {
       Boolean(game.currentTurnSessionId) && seat.sessionId === game.currentTurnSessionId,
     finishPlace: seat.finishPlace,
     isBot: seat.isBot,
+    deliveredKnowledge: seat.deliveredKnowledge ?? 0,
   };
 }
 
@@ -3058,10 +3129,11 @@ watch(
 );
 
 /**
- * Own finishPlace 0→1 → knowledge modal with private delivered (SC-FINISH-31/34; D8).
- * Same chrome for full finish and penultimate cut; no place number.
- * Body binds live `game.knowledgeDelivered` (not a snapshot) so a late private
- * `knowledge` message after finishPlace still updates the modal (transfer race).
+ * Own finishPlace 0→1 → knowledge modal (SC-FINISH-31/34; D6/D8).
+ * Same chrome for full finish and penultimate cut; multi embeds live standings
+ * + provisional/final place (not schema finishPlace rank).
+ * Body binds live `game.knowledgeDelivered` (schema authoritative) so a late
+ * private `knowledge` write-through after finishPlace still updates the modal.
  * Skip initial sync (already finished mid-join / remount).
  */
 watch(
@@ -3273,7 +3345,15 @@ body.body--dark .game-hud {
   gap: 24px;
 }
 
-/* Own private delivered knowledge beside avatar (SC-PRESENCE-50 / D9). */
+/* Top-row delivered beside avatar (SC-PRESENCE-70) — same chrome family as own HUD. */
+.presence-slot--with-knowledge {
+  flex-direction: row;
+  align-items: center;
+  justify-content: flex-start;
+  gap: 12px;
+}
+
+/* Public delivered knowledge beside every occupied avatar (SC-PRESENCE-50/70). */
 .presence-knowledge {
   display: flex;
   flex-direction: row;
@@ -3921,7 +4001,7 @@ body.body--dark .say-picker {
   pointer-events: none;
 }
 
-/* Red TR grille remainingTurns (SC-BOARD-85); yellow strip TR knowledge (SC-PRESENCE-52 / D9). */
+/* Red TR grille remainingTurns (SC-BOARD-85); yellow carried board TL + strip TR (SC-PRESENCE-52 / SC-BOARD-95). */
 .piece-badge {
   position: absolute;
   min-width: 18px;
@@ -3963,11 +4043,22 @@ body.body--dark .say-picker {
 
 .piece-badge--knowledge {
   top: 0;
-  right: 0;
   bottom: auto;
   background: #f2c037;
   color: #212121;
   z-index: 3;
+}
+
+/* Board piece: yellow carried top-left (SC-BOARD-95 / SC-PRESENCE-71). */
+.piece .piece-badge--knowledge {
+  left: 0;
+  right: auto;
+}
+
+/* Own strip: yellow carried top-right (SC-PRESENCE-52). */
+.my-tourist-slot .piece-badge--knowledge {
+  right: 0;
+  left: auto;
 }
 
 /* When grille + knowledge share strip TR, knowledge shifts left of grille digit. */

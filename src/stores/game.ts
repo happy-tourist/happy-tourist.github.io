@@ -4,6 +4,7 @@ import { Notify } from 'quasar';
 
 import { client } from '@/boot/colyseus';
 import enUS from '@/i18n/en-US';
+import { orderKnowledgeStandings } from '@/lib/knowledgeStandings';
 
 /** Room name registered on the Colyseus server. */
 export const TOURIST_ROOM = 'tourist';
@@ -78,6 +79,8 @@ export interface GamePiece {
   trapped: boolean;
   /** Public grille auto-free countdown; 0 when not trapped (SC-BOARD-85 / D5). */
   remainingTurns?: number;
+  /** Public carried knowledge (schema `Piece.knowledge` — D1/D7 / SC-MOVE-130). */
+  knowledge?: number;
 }
 
 /** Synced start phase from MyRoomState.phase. */
@@ -94,12 +97,16 @@ export interface GameSeat {
   reconnectUntil: number;
   /** Ready-to-start while waiting underfilled (game/start). */
   ready: boolean;
-  /** Finish place; `0` until all four pieces finished (game/finish). */
+  /** Finish place; `0` until all four pieces finished (game/finish). Gate only — not standings rank. */
   finishPlace: number;
   /** Solo turn budget elapsed; moves rejected until leave (game/move). */
   timeExpired: boolean;
   /** Synced AI seat flag — presence caption «AI» (SC-PRESENCE-60 / D4). */
   isBot: boolean;
+  /** Public banked knowledge total (schema `Seat.deliveredKnowledge` — D1/D7). */
+  deliveredKnowledge?: number;
+  /** Unix ms when current delivered total was reached; 0 while delivered is 0 (D3). */
+  deliveredAt?: number;
 }
 
 /** Flat unfinished piece for board overlay (SC-PIECE-09 / SC-FINISH-01). */
@@ -113,6 +120,8 @@ export interface UnfinishedBoardPiece {
   trapped: boolean;
   /** Public grille auto-free countdown; 0 when not trapped (SC-BOARD-85). */
   remainingTurns: number;
+  /** Public carried knowledge for board TL badge (D4 / SC-BOARD-95). */
+  knowledge: number;
 }
 
 /** Pack answer chip mirrored from synced answerCards (shared peek modal). */
@@ -247,12 +256,17 @@ type PieceSync = {
   finished?: boolean;
   trapped?: boolean;
   remainingTurns?: number;
+  /** Public carried knowledge (D1). */
+  knowledge?: number;
 };
 
 /** Private knowledge finish/cut outcome (SC-FINISH-31/32/34 / D8). */
 export type KnowledgeOutcome = 'finish' | 'cut';
 
-/** Private knowledge payload from room `knowledge` message (owner-only — D2). */
+/**
+ * Private knowledge payload from room `knowledge` message (owner-only).
+ * Scores are authoritative on schema; message carries `outcome` ± optional write-through (D1/D7).
+ */
 export type KnowledgePayload = {
   delivered: number;
   pieces: Record<string, number>;
@@ -269,6 +283,10 @@ type SeatSync = {
   timeExpired?: boolean;
   /** Synced AI seat (SC-PRESENCE-60 / D4). */
   isBot?: boolean;
+  /** Public delivered total (D1). */
+  deliveredKnowledge?: number;
+  /** Unix ms race-to-score timestamp (D3). */
+  deliveredAt?: number;
   pieces?: {
     forEach: (cb: (piece: PieceSync, pieceId: string) => void) => void;
   };
@@ -497,11 +515,15 @@ export const useGameStore = defineStore('game', {
     /** Pack answer cards for shared peek modal chips. */
     answerCards: AnswerCardView[];
     /**
-     * Own delivered knowledge from private `knowledge` (avatar HUD — block 6).
-     * Strip yellow TR badges read `knowledgePieces` (D9 / SC-PRESENCE-52).
+     * Own delivered knowledge — authoritative from schema `Seat.deliveredKnowledge`
+     * (mirrored into this field for HUD / +N). Optional private `knowledge` write-through
+     * may set it first; schema overwrite wins (D7 / SC-PRESENCE-50).
      */
     knowledgeDelivered: number;
-    /** Own carried knowledge per pieceId from private `knowledge.pieces` (D2 / SC-PRESENCE-52). */
+    /**
+     * Own carried knowledge per pieceId — authoritative from schema `Piece.knowledge`
+     * (strip TR yellow; SC-PRESENCE-52). Optional private write-through allowed.
+     */
     knowledgePieces: Record<string, number>;
     /**
      * Latest finish/cut outcome from private `knowledge` (SC-FINISH-31/32/34).
@@ -509,9 +531,10 @@ export const useGameStore = defineStore('game', {
      */
     knowledgeOutcome: KnowledgeOutcome | null;
     /**
-     * True after the first private `knowledge` sync for this tourist attach.
-     * GamePage arms +N falls only once synced so remount/rejoin baseline
-     * (0 → delivered) does not play a spurious grant animation (SC-PRESENCE-51).
+     * True after first schema mirror of own seat **or** first private `knowledge`
+     * payload for this tourist attach. GamePage arms +N falls only once synced so
+     * remount/rejoin baseline (0 → delivered) does not play a spurious grant
+     * animation (SC-PRESENCE-51).
      */
     knowledgeSynced: boolean;
     /**
@@ -629,11 +652,25 @@ export const useGameStore = defineStore('game', {
             col: piece.col,
             trapped: piece.trapped,
             remainingTurns: piece.remainingTurns ?? 0,
+            knowledge: piece.knowledge ?? 0,
           });
         }
       }
       return out;
     },
+    /**
+     * Seated players ordered for standings table (D2 / SC-MOVE-132…134):
+     * delivered desc → earlier deliveredAt → seats Map / join order.
+     * Includes humans and bots; finished/cut seats stay in the list.
+     */
+    knowledgeStandings: (state): GameSeat[] =>
+      orderKnowledgeStandings(
+        state.seats.map((seat) => ({
+          ...seat,
+          deliveredKnowledge: seat.deliveredKnowledge ?? 0,
+          deliveredAt: seat.deliveredAt ?? 0,
+        })),
+      ),
     /** Own seat has a finish place (all four pieces finished). */
     isMySeatFinished: (state): boolean => {
       const seat = state.seats.find((s) => s.sessionId === state.sessionId);
@@ -1177,6 +1214,7 @@ export const useGameStore = defineStore('game', {
         const pieces: GamePiece[] = [];
         seat.pieces?.forEach((piece, pieceIdKey) => {
           const remainingRaw = Number(piece.remainingTurns ?? 0);
+          const knowledgeRaw = Number(piece.knowledge ?? 0);
           pieces.push({
             pieceId: String(pieceIdKey),
             row: Number(piece.row),
@@ -1185,9 +1223,13 @@ export const useGameStore = defineStore('game', {
             trapped: Boolean(piece.trapped),
             remainingTurns:
               Number.isFinite(remainingRaw) && remainingRaw > 0 ? Math.floor(remainingRaw) : 0,
+            knowledge:
+              Number.isFinite(knowledgeRaw) && knowledgeRaw > 0 ? Math.floor(knowledgeRaw) : 0,
           });
         });
         pieces.sort((a, b) => Number(a.pieceId) - Number(b.pieceId));
+        const deliveredRaw = Number(seat.deliveredKnowledge ?? 0);
+        const deliveredAtRaw = Number(seat.deliveredAt ?? 0);
         next.push({
           sessionId,
           touristId: Number(seat.touristId),
@@ -1198,6 +1240,9 @@ export const useGameStore = defineStore('game', {
           finishPlace: Number(seat.finishPlace ?? 0) || 0,
           timeExpired: Boolean(seat.timeExpired),
           isBot: Boolean(seat.isBot),
+          deliveredKnowledge:
+            Number.isFinite(deliveredRaw) && deliveredRaw > 0 ? Math.floor(deliveredRaw) : 0,
+          deliveredAt: Number.isFinite(deliveredAtRaw) && deliveredAtRaw > 0 ? deliveredAtRaw : 0,
         });
       });
 
@@ -1308,6 +1353,21 @@ export const useGameStore = defineStore('game', {
         openPeek,
       });
 
+      // Own HUD mirrors from public schema (authoritative — D7 / SC-MOVE-130).
+      const ownSeat = next.find((seat) => seat.sessionId === room.sessionId);
+      if (ownSeat) {
+        this.knowledgeDelivered = ownSeat.deliveredKnowledge ?? 0;
+        const pieces: Record<string, number> = {};
+        for (const piece of ownSeat.pieces) {
+          const n = piece.knowledge ?? 0;
+          if (n > 0) {
+            pieces[piece.pieceId] = n;
+          }
+        }
+        this.knowledgePieces = pieces;
+        this.knowledgeSynced = true;
+      }
+
       // Status from phase (countdown stays waiting for lobby-style label).
       this.status = this.phase === 'playing' ? 'playing' : 'waiting';
 
@@ -1400,26 +1460,34 @@ export const useGameStore = defineStore('game', {
       this.sayEvents = this.sayEvents.filter((e) => now - e.at < SAY_TTL_MS);
     },
 
-    /** Private knowledge for strip TR badges + avatar counter (D2 / D9). */
+    /**
+     * Private `knowledge`: `outcome` for finish|cut modal + optional score write-through.
+     * Schema mirrors remain authoritative for scores (D1/D7 / SC-MOVE-130).
+     */
     _onKnowledgeMessage(message: unknown) {
       if (!message || typeof message !== 'object') {
         return;
       }
       const raw = message as Record<string, unknown>;
-      const delivered = Number(raw.delivered);
-      this.knowledgeDelivered =
-        Number.isFinite(delivered) && delivered >= 0 ? Math.floor(delivered) : 0;
-      const piecesRaw = raw.pieces;
-      const pieces: Record<string, number> = {};
-      if (piecesRaw && typeof piecesRaw === 'object' && !Array.isArray(piecesRaw)) {
-        for (const [pieceId, value] of Object.entries(piecesRaw as Record<string, unknown>)) {
-          const n = Number(value);
-          if (Number.isFinite(n) && n > 0) {
-            pieces[pieceId] = Math.floor(n);
+      // Optional write-through — schema overwrite on next onStateChange wins.
+      if ('delivered' in raw) {
+        const delivered = Number(raw.delivered);
+        this.knowledgeDelivered =
+          Number.isFinite(delivered) && delivered >= 0 ? Math.floor(delivered) : 0;
+      }
+      if ('pieces' in raw) {
+        const piecesRaw = raw.pieces;
+        const pieces: Record<string, number> = {};
+        if (piecesRaw && typeof piecesRaw === 'object' && !Array.isArray(piecesRaw)) {
+          for (const [pieceId, value] of Object.entries(piecesRaw as Record<string, unknown>)) {
+            const n = Number(value);
+            if (Number.isFinite(n) && n > 0) {
+              pieces[pieceId] = Math.floor(n);
+            }
           }
         }
+        this.knowledgePieces = pieces;
       }
-      this.knowledgePieces = pieces;
       // Finish/cut outcome for modal copy (SC-FINISH-31/32/34); keep prior when omitted.
       if (raw.outcome === 'finish' || raw.outcome === 'cut') {
         this.knowledgeOutcome = raw.outcome;

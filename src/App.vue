@@ -82,6 +82,17 @@
           :aria-label="t('header.theme')"
           @click="onToggleTheme"
         />
+        <!-- Multi standings while playing (D5 / SC-PRESENCE-72…74); hidden solo / waiting. -->
+        <q-btn
+          v-if="showStandingsControl"
+          flat
+          round
+          dense
+          icon="list"
+          data-test-id="header-standings"
+          :aria-label="t('game.standingsOpenAria')"
+          @click="standingsOpen = true"
+        />
         <q-btn
           v-if="isGameRoute"
           flat
@@ -177,6 +188,18 @@
       </q-card>
     </q-dialog>
 
+    <!-- Shared standings table from header list (D5 / SC-PRESENCE-72/74). -->
+    <q-dialog v-model="standingsOpen">
+      <q-card style="min-width: 280px" data-test-id="standings-modal">
+        <q-card-section>
+          <GameKnowledgeStandingsTable />
+        </q-card-section>
+        <q-card-actions align="right">
+          <q-btn color="primary" :label="t('game.knowledgeDeliveredModalOk')" v-close-popup />
+        </q-card-actions>
+      </q-card>
+    </q-dialog>
+
     <q-dialog v-model="emailVerifyReminderOpen" persistent>
       <q-card style="min-width: 280px">
         <q-card-section>
@@ -236,6 +259,7 @@ import { useRoute, useRouter, type RouteLocationRaw } from 'vue-router';
 
 import logoDark from '@/assets/brand/logo-dark.png';
 import logoLight from '@/assets/brand/logo-light.png';
+import GameKnowledgeStandingsTable from '@/components/GameKnowledgeStandingsTable.vue';
 import { useAuthStore } from '@/stores/auth';
 import { useContentStore } from '@/stores/content';
 import { useGameStore } from '@/stores/game';
@@ -279,12 +303,21 @@ const theme = useThemeStore();
 const brandLogoUrl = computed(() => ($q.dark.isActive ? logoDark : logoLight));
 
 const leaveConfirmOpen = ref(false);
+const standingsOpen = ref(false);
 const emailVerifyReminderOpen = ref(false);
 /** Fallback when sessionStorage is unavailable (private mode). */
 let emailVerifyReminderShown = false;
 
 const isGameRoute = computed(() => route.name === 'game');
 const isLoginRoute = computed(() => AUTH_ROUTE_NAMES.has(String(route.name)));
+
+/**
+ * Header list + standings dialog: multi rooms in phase `playing` only
+ * (SC-PRESENCE-72/73 — not waiting/countdown; finish/cut seats stay in playing).
+ */
+const showStandingsControl = computed(
+  () => isGameRoute.value && game.phase === 'playing' && Number(game.maxSeats) >= 2,
+);
 
 /** Narrow viewport → burger for sections (SC-BRAND-14). */
 const isNarrow = computed(() => $q.screen.lt.md);
@@ -565,8 +598,15 @@ watch(
 watch(isGameRoute, (onGame) => {
   if (!onGame) {
     leaveConfirmOpen.value = false;
+    standingsOpen.value = false;
     // Belt-and-suspenders with leaveGame finally — allow remount rejoin.
     game.consentedLeaving = false;
+  }
+});
+
+watch(showStandingsControl, (show) => {
+  if (!show) {
+    standingsOpen.value = false;
   }
 });
 
