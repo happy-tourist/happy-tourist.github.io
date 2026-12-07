@@ -20,12 +20,7 @@
         </span>
       </div>
       <div class="knowledge-standings__delivered" :aria-label="$t('game.knowledgeCounterAria')">
-        <q-icon
-          name="lightbulb"
-          size="16px"
-          class="knowledge-standings__icon"
-          aria-hidden="true"
-        />
+        <q-icon name="lightbulb" size="16px" class="knowledge-standings__icon" aria-hidden="true" />
         <span class="knowledge-standings__value">{{ seat.deliveredKnowledge ?? 0 }}</span>
       </div>
     </div>

@@ -911,6 +911,44 @@ describe('App header chrome (SC-BRAND / SC-LEAVE / crumbs)', () => {
     expect(rows[1]!.attributes('data-session-id')).toBe('s2');
     expect(rows[1]!.text()).toContain('1');
   });
+
+  it('SC-PRESENCE-75: list control sits immediately right of match-status', async () => {
+    routeState.name = 'game';
+    routeState.params = { roomId: 'r1' };
+    routeState.path = '/game/r1';
+    routeState.fullPath = '/game/r1';
+    gameState.phase = 'playing';
+    gameState.status = 'playing';
+    gameState.maxSeats = 3;
+    wrapper = mountApp();
+    await flushPromises();
+
+    const group = wrapper.find('[data-test-id="game-status-group"]');
+    expect(group.exists()).toBe(true);
+    const status = group.find('[data-test-id="game-status"]');
+    const standings = group.find('[data-test-id="header-standings"]');
+    expect(status.exists()).toBe(true);
+    expect(standings.exists()).toBe(true);
+
+    const groupHtml = group.html();
+    expect(groupHtml.indexOf('header-standings')).toBeGreaterThan(groupHtml.indexOf('game-status'));
+
+    // Not ordered among trailing theme/leave as its only placement.
+    const toolbarHtml = wrapper.find('.app-header-toolbar').html();
+    const standingsIdx = toolbarHtml.indexOf('header-standings');
+    const themeIdx = toolbarHtml.indexOf('header-theme');
+    const leaveIdx = toolbarHtml.indexOf('header-game-leave');
+    expect(standingsIdx).toBeGreaterThan(-1);
+    expect(standingsIdx).toBeLessThan(themeIdx);
+    expect(standingsIdx).toBeLessThan(leaveIdx);
+    expect(appVueSrc).toMatch(/data-test-id="game-status-group"/);
+    expect(appVueSrc).toMatch(
+      /data-test-id="game-status-group"[\s\S]*?data-test-id="header-standings"/,
+    );
+    expect(appVueSrc).not.toMatch(
+      /data-test-id="header-theme"[\s\S]*?data-test-id="header-standings"/,
+    );
+  });
 });
 
 describe('App breadcrumbs layout (SC-BRAND-23 / D7)', () => {

@@ -50,14 +50,30 @@
         </div>
 
         <q-space />
+        <!-- D5 / SC-PRESENCE-75: status + list as one centered group (list immediately right of status). -->
         <div
           v-if="isGameRoute"
-          class="text-subtitle1 text-center"
-          :class="statusFlashClass"
-          data-test-id="game-status"
-          aria-live="polite"
+          class="row items-center justify-center no-wrap q-gutter-xs"
+          data-test-id="game-status-group"
         >
-          {{ statusLabel }}
+          <div
+            class="text-subtitle1 text-center"
+            :class="statusFlashClass"
+            data-test-id="game-status"
+            aria-live="polite"
+          >
+            {{ statusLabel }}
+          </div>
+          <q-btn
+            v-if="showStandingsControl"
+            flat
+            round
+            dense
+            icon="list"
+            data-test-id="header-standings"
+            :aria-label="t('game.standingsOpenAria')"
+            @click="standingsOpen = true"
+          />
         </div>
         <q-space />
 
@@ -81,17 +97,6 @@
           :icon="$q.dark.isActive ? 'light_mode' : 'dark_mode'"
           :aria-label="t('header.theme')"
           @click="onToggleTheme"
-        />
-        <!-- Multi standings while playing (D5 / SC-PRESENCE-72…74); hidden solo / waiting. -->
-        <q-btn
-          v-if="showStandingsControl"
-          flat
-          round
-          dense
-          icon="list"
-          data-test-id="header-standings"
-          :aria-label="t('game.standingsOpenAria')"
-          @click="standingsOpen = true"
         />
         <q-btn
           v-if="isGameRoute"

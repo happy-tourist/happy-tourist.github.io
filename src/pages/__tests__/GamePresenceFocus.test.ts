@@ -664,6 +664,21 @@ describe('GamePage focus @3 + knowledge HUD (SC-PRESENCE-30…33/37/50…56)', (
     expect(enUS.game.knowledgeDeliveredModalCut).not.toMatch(/что успели/);
   });
 
+  it('SC-FINISH-42: delivered copy phrases очков знаний', () => {
+    const deliveredCopies = [
+      enUS.game.knowledgeDeliveredModal,
+      enUS.game.knowledgeDeliveredModalCut,
+      enUS.game.knowledgeStandingsProvisional,
+      enUS.game.knowledgeStandingsFinal,
+    ];
+    for (const copy of deliveredCopies) {
+      expect(copy).toMatch(/\{n\}/);
+      expect(copy).toMatch(/очков знаний/);
+      expect(copy).not.toMatch(/(доставлено|доставили)\s+\{n\}\s+знаний(?!\s)/);
+      expect(copy).not.toMatch(/\{n\}\s+знаний(?!\s)/);
+    }
+  });
+
   it('SC-FINISH-40: first full finisher sees provisional place 1 when leading', async () => {
     expect(enUS.game.knowledgeStandingsProvisional).toMatch(/Пока/);
     expect(enUS.game.knowledgeStandingsProvisional).toMatch(/\{place\}/);

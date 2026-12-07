@@ -575,6 +575,7 @@ import {
   type ActionableCandidate,
 } from '@/lib/focusActionable';
 import { tileSkinCssVars } from '@/lib/tileSkins';
+import { preloadGameImages } from '@/lib/preloadGameImages';
 import {
   travelClipIsDisappearing,
   travelClipPaintCell,
@@ -3159,6 +3160,9 @@ watch(
 );
 
 onMounted(async () => {
+  // Warm-decode static play art early (D9 / SC-BOARD-96); errors swallowed inside.
+  const warming = preloadGameImages();
+
   graceTick = setInterval(() => {
     nowMs.value = Date.now();
   }, 200);
@@ -3166,7 +3170,8 @@ onMounted(async () => {
   document.addEventListener('click', closeSayPicker);
 
   // room уже в Pinia после Lobby; иначе reconnect(token) → joinById (D3)
-  await ensureTouristRoom();
+  // Keep preload parallel with room enter (SC-BOARD-96 / D9).
+  await Promise.all([ensureTouristRoom(), warming]);
   await nextTick();
   pieceTransitionsReady.value = true;
 });
