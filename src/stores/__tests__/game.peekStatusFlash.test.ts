@@ -84,7 +84,8 @@ describe('game store peek status flash (SC-PRESENCE-36)', () => {
       question: '?',
       difficulty: 1,
       reward: 1,
-      placements: [''],
+      placements: [],
+      poolOrder: [],
     };
 
     notifyCreate.mockClear();

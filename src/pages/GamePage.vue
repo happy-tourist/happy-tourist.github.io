@@ -27,7 +27,7 @@
       </q-card>
     </q-dialog>
 
-    <!-- Shared peek modal — dots+badge, portrait slots, mini-card pool (SC-BOARD-46/49/50…54). -->
+    <!-- Shared peek modal — dots+badge, growing strip, shuffled pool (SC-BOARD-46/49/50…54/89…92). -->
     <q-dialog :model-value="Boolean(game.openPeek)" persistent>
       <q-card class="peek-modal-card peek-chrome">
         <q-card-section class="peek-modal-body">
@@ -56,29 +56,24 @@
           <div class="peek-question" data-testid="peek-question">
             {{ game.openPeek?.question || $t('game.peekQuestionFallback') }}
           </div>
-          <div class="peek-slots" data-testid="peek-slots">
+          <div ref="peekSlotsEl" class="peek-slots" data-testid="peek-slots">
             <div
               v-for="(placement, slotIndex) in peekSlotPlacements"
-              :key="`peek-slot-${slotIndex}`"
-              class="peek-slot peek-slot--portrait"
-              :class="{
-                'peek-slot--filled': Boolean(placement),
-                'peek-slot--interactive': isPeekOwner,
-              }"
+              :key="`peek-slot-${slotIndex}-${placement}`"
+              class="peek-slot peek-slot--portrait peek-slot--filled"
+              :class="{ 'peek-slot--interactive': isPeekOwner }"
               data-testid="peek-slot"
               @click="onPeekSlotClick(slotIndex)"
             >
-              <template v-if="placement">
-                <span class="peek-slot__label">{{ answerCardPrimary(placement) }}</span>
-                <span v-if="answerCardDescription(placement)" class="peek-slot__secondary">
-                  {{ answerCardDescription(placement) }}
-                </span>
-              </template>
+              <span class="peek-slot__label">{{ answerCardPrimary(placement) }}</span>
+              <span v-if="answerCardDescription(placement)" class="peek-slot__secondary">
+                {{ answerCardDescription(placement) }}
+              </span>
             </div>
           </div>
           <div class="peek-answer-pool" data-testid="peek-answer-pool">
             <div
-              v-for="card in game.answerCards"
+              v-for="card in peekAnswerPoolCards"
               :key="`peek-ans-${card.id}`"
               class="peek-answer-mini"
               :class="{ 'peek-answer-mini--readonly': !isPeekOwner }"
@@ -1186,7 +1181,29 @@ const selectedCell = computed((): Cell | null => {
   return piece ? { row: piece.row, col: piece.col } : null;
 });
 
+/** Dense filled strip ids only (SC-BOARD-89/90). */
 const peekSlotPlacements = computed((): string[] => game.openPeek?.placements ?? []);
+
+const peekSlotsEl = ref<HTMLElement | null>(null);
+
+/**
+ * Pool cards in session `poolOrder` only — no pack-order fallback while order is empty (D4 / SC-BOARD-92).
+ */
+const peekAnswerPoolCards = computed(() => {
+  const order = game.openPeek?.poolOrder ?? [];
+  if (order.length === 0) {
+    return [];
+  }
+  const byId = new Map(game.answerCards.map((c) => [c.id, c]));
+  const out: typeof game.answerCards = [];
+  for (const id of order) {
+    const card = byId.get(id);
+    if (card) {
+      out.push(card);
+    }
+  }
+  return out;
+});
 
 /** Bound difficulty 1|2|3 for dots + badge tint (SC-BOARD-50). */
 const peekDifficultyLevel = computed((): 1 | 2 | 3 => {
@@ -1200,13 +1217,12 @@ const peekDifficultyBadgeLabel = computed(() => {
   return t(`content.difficultyWord.${level}`);
 });
 
+/** Submit enabled at ≥1 filled strip entry (SC-BOARD-53). */
 const canSubmitPeek = computed(() => {
   if (!isPeekOwner.value || !game.openPeek) {
     return false;
   }
-  return (
-    game.openPeek.placements.length > 0 && game.openPeek.placements.every((id) => id.length > 0)
-  );
+  return game.openPeek.placements.length >= 1;
 });
 
 function answerCardById(answerCardId: string) {
@@ -1222,19 +1238,12 @@ function answerCardDescription(answerCardId: string): string {
   return answerCardById(answerCardId)?.description ?? '';
 }
 
-function firstEmptyPeekSlot(): number {
-  return peekSlotPlacements.value.findIndex((id) => !id);
-}
-
 function onPeekAnswerClick(answerCardId: string) {
   if (!isPeekOwner.value) {
     return;
   }
-  const slotIndex = firstEmptyPeekSlot();
-  if (slotIndex < 0) {
-    return;
-  }
-  game.sendPeekPlace(slotIndex, answerCardId);
+  // Append — no slotIndex (D2/D4).
+  game.sendPeekPlace({ answerCardId });
 }
 
 function onPeekSlotClick(slotIndex: number) {
@@ -1245,7 +1254,7 @@ function onPeekSlotClick(slotIndex: number) {
   if (!current) {
     return;
   }
-  game.sendPeekPlace(slotIndex, '');
+  game.sendPeekPlace({ slotIndex, answerCardId: '' });
 }
 
 function submitPeek() {
@@ -1254,6 +1263,28 @@ function submitPeek() {
   }
   game.sendPeekSubmit();
 }
+
+/** After peeker append, scroll newest strip entry into view (SC-BOARD-91). */
+watch(
+  () => game.openPeek?.placements.length ?? 0,
+  async (len, prev) => {
+    if (!isPeekOwner.value || len <= (prev ?? 0)) {
+      return;
+    }
+    await nextTick();
+    const root = peekSlotsEl.value;
+    const last = root?.querySelector('.peek-slot:last-child') as HTMLElement | null;
+    if (!root || !last) {
+      return;
+    }
+    if (typeof last.scrollIntoView === 'function') {
+      last.scrollIntoView({ behavior: 'smooth', inline: 'end', block: 'nearest' });
+    } else {
+      // jsdom / older hosts — keep newest entry reachable via horizontal scroll.
+      root.scrollLeft = Math.max(0, last.offsetLeft + last.offsetWidth - root.clientWidth);
+    }
+  },
+);
 
 /** Board-level grille counters (above grille overlay sibling — SC-BOARD-85). */
 interface BoardGrilleBadge {
@@ -3671,14 +3702,23 @@ body.body--dark .say-picker {
   margin: 0 0 14px;
 }
 
+/* Growing answer strip — reserved one-entry height; horizontal scroll (SC-BOARD-89/91). */
 .peek-slots {
   display: flex;
-  flex-wrap: wrap;
+  flex-wrap: nowrap;
   justify-content: center;
   align-items: stretch;
   gap: 8px;
   margin: 0 0 14px;
-  min-height: 0;
+  overflow-x: auto;
+  overflow-y: hidden;
+  /* ≈ one portrait mini (half-size band × AR 156∶206). */
+  min-height: calc(var(--peek-tile-max-w, 43px) * 206 / 156);
+  padding-bottom: 2px;
+}
+
+.peek-slots .peek-slot--portrait {
+  flex-shrink: 0;
 }
 
 .peek-answer-pool {

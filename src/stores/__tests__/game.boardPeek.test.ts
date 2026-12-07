@@ -106,11 +106,12 @@ describe('game store board/peek/pieces (SC-BOARD-42/46, SC-PIECE-51/52)', () => 
       question: 'Сколько будет 2+2?',
       difficulty: 2,
       reward: 2,
-      placements: ['', ''],
+      placements: [],
     });
 
     expect(game.openPeek?.question).toBe('Сколько будет 2+2?');
-    expect(game.openPeek?.placements).toEqual(['', '']);
+    expect(game.openPeek?.placements).toEqual([]);
+    expect(game.openPeek?.poolOrder).toEqual([]);
     expect(game.isPeekOwner).toBe(false);
 
     room._emit('peekPlace', {
@@ -118,13 +119,129 @@ describe('game store board/peek/pieces (SC-BOARD-42/46, SC-PIECE-51/52)', () => 
       slotIndex: 0,
       answerCardId: 'a1',
     });
-    expect(game.openPeek?.placements).toEqual(['a1', '']);
+    expect(game.openPeek?.placements).toEqual(['a1']);
 
     room._emit('peekClose', { sessionId: 'peeker', correct: false });
     expect(game.openPeek).toBeNull();
   });
 
-  it('SC-BOARD-84: sendPeek is no-op; peekPlace / peekSubmit keep pieceId contract', () => {
+  it('SC-BOARD-92: peekOpen without poolOrder keeps schema-mirrored order', () => {
+    const game = useGameStore();
+    const room = makeRoom();
+    game._attachRoom(room as never);
+    game.openPeek = {
+      sessionId: 'peeker',
+      pieceId: '0',
+      row: 3,
+      col: 3,
+      taskId: 't1',
+      question: 'Q',
+      difficulty: 2,
+      reward: 2,
+      placements: [],
+      poolOrder: ['a3', 'a1', 'a2'],
+    };
+
+    room._emit('peekOpen', {
+      sessionId: 'peeker',
+      pieceId: '0',
+      row: 3,
+      col: 3,
+      taskId: 't1',
+      question: 'Q',
+      difficulty: 2,
+      reward: 2,
+      placements: [],
+    });
+
+    expect(game.openPeek?.poolOrder).toEqual(['a3', 'a1', 'a2']);
+  });
+
+  it('SC-BOARD-90: peekPlace broadcast appends / splices dense strip', () => {
+    const game = useGameStore();
+    const room = makeRoom();
+    game._attachRoom(room as never);
+    game.openPeek = {
+      sessionId: 'peeker',
+      pieceId: '0',
+      row: 3,
+      col: 3,
+      taskId: 't1',
+      question: 'Q',
+      difficulty: 1,
+      reward: 1,
+      placements: ['a', 'b', 'c'],
+      poolOrder: ['a', 'b', 'c'],
+    };
+
+    room._emit('peekPlace', { sessionId: 'peeker', slotIndex: 3, answerCardId: 'd' });
+    expect(game.openPeek?.placements).toEqual(['a', 'b', 'c', 'd']);
+
+    room._emit('peekPlace', { sessionId: 'peeker', slotIndex: 1, answerCardId: '' });
+    expect(game.openPeek?.placements).toEqual(['a', 'c', 'd']);
+
+    // Mid-overwrite retired — denseness stays put until schema mirror.
+    room._emit('peekPlace', { sessionId: 'peeker', slotIndex: 1, answerCardId: 'x' });
+    expect(game.openPeek?.placements).toEqual(['a', 'c', 'd']);
+  });
+
+  it('SC-BOARD-92: mirrors peekPoolOrder from schema without pack-order invent', () => {
+    const game = useGameStore();
+    const room = makeRoom();
+    game._attachRoom(room as never);
+
+    const answers = [
+      { id: 'a1', content: 'A', description: '' },
+      { id: 'a2', content: 'B', description: '' },
+      { id: 'a3', content: 'C', description: '' },
+    ];
+    const seats = new Map([
+      [
+        's1',
+        {
+          touristId: 1,
+          connected: true,
+          reconnectUntil: 0,
+          ready: false,
+          finishPlace: 0,
+          timeExpired: false,
+          isBot: false,
+          pieces: new Map([['0', { row: 1, col: 1, finished: false, trapped: false }]]),
+        },
+      ],
+    ]);
+
+    game._mirrorRoomState(room as never, {
+      phase: 'playing',
+      maxSeats: 2,
+      grid: '1'.repeat(100),
+      touristsPerPlayer: 2,
+      packTitle: 'Пак',
+      flippedCells: new Map(),
+      answerCards: answers,
+      seats,
+      removedTaskKeys: [],
+      holdingGrilleKeys: [],
+      revealingCatapultKeys: [],
+      brokenCatapultKeys: [],
+      peekActive: true,
+      peekSessionId: 'peeker',
+      peekPieceId: '0',
+      peekRow: 3,
+      peekCol: 3,
+      peekTaskId: 't1',
+      peekQuestion: 'Q?',
+      peekDifficulty: 2,
+      peekPlacements: [],
+      peekPoolOrder: ['a3', 'a1', 'a2'],
+    });
+
+    expect(game.openPeek?.placements).toEqual([]);
+    expect(game.openPeek?.poolOrder).toEqual(['a3', 'a1', 'a2']);
+    expect(game.answerCards.map((c) => c.id)).toEqual(['a1', 'a2', 'a3']);
+  });
+
+  it('SC-BOARD-84: sendPeek is no-op; peekPlace append omits slotIndex', () => {
     const game = useGameStore();
     const room = makeRoom();
     game._attachRoom(room as never);
@@ -153,17 +270,24 @@ describe('game store board/peek/pieces (SC-BOARD-42/46, SC-PIECE-51/52)', () => 
       question: 'Q',
       difficulty: 1,
       reward: 1,
-      placements: [''],
+      placements: [],
+      poolOrder: ['a1'],
     };
 
     // Client peek retired — open-on-land only (D4).
     expect(game.sendPeek('0')).toBe(false);
     expect(room.send).not.toHaveBeenCalledWith('peek', expect.anything());
 
-    expect(game.sendPeekPlace(0, 'a1')).toBe(true);
+    expect(game.sendPeekPlace({ answerCardId: 'a1' })).toBe(true);
+    expect(room.send).toHaveBeenCalledWith('peekPlace', { answerCardId: 'a1' });
+
+    // Indexed + non-empty is mid-overwrite — client gate no-ops (D2).
+    expect(game.sendPeekPlace({ slotIndex: 0, answerCardId: 'a1' })).toBe(false);
+
+    expect(game.sendPeekPlace({ slotIndex: 0, answerCardId: '' })).toBe(true);
     expect(room.send).toHaveBeenCalledWith('peekPlace', {
       slotIndex: 0,
-      answerCardId: 'a1',
+      answerCardId: '',
     });
 
     expect(game.sendPeekSubmit()).toBe(true);

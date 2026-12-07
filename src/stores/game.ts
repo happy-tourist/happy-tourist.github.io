@@ -210,8 +210,10 @@ export interface OpenPeek {
   difficulty: 1 | 2 | 3;
   /** Alias of difficulty (legacy reward wording). */
   reward: 1 | 2 | 3;
-  /** Slot placements: answerCardId or `""` empty. */
+  /** Dense filled answer-card ids only (no mid-gap `""`; length 0 at open). */
   placements: string[];
+  /** Session pool display order — mirrors schema `peekPoolOrder` (D3/D4). */
+  poolOrder: string[];
 }
 
 /** Live say bubble lifetime (ms) — mirrors server SAY_TTL_MS. */
@@ -344,6 +346,10 @@ type TouristRoomState = {
   peekQuestion?: string;
   peekDifficulty?: number;
   peekPlacements?: {
+    forEach: (cb: (id: string) => void) => void;
+    length?: number;
+  };
+  peekPoolOrder?: {
     forEach: (cb: (id: string) => void) => void;
     length?: number;
   };
@@ -904,24 +910,29 @@ export const useGameStore = defineStore('game', {
     },
 
     /**
-     * Place (or clear) an answer chip into a peek slot — peeker only (SC-BOARD-46).
+     * Append or remove a strip entry — peeker only (SC-BOARD-46/90, design D2/D4).
+     * Append: `{ answerCardId }` without `slotIndex`. Remove: `{ slotIndex, answerCardId: '' }`.
      * @returns true if the message was sent.
      */
-    sendPeekPlace(slotIndex: number, answerCardId: string | null): boolean {
-      if (
-        !this.room ||
-        !this.openPeek ||
-        !this.isPeekOwner ||
-        typeof slotIndex !== 'number' ||
-        !Number.isInteger(slotIndex) ||
-        slotIndex < 0
-      ) {
+    sendPeekPlace(payload: { answerCardId: string; slotIndex?: number }): boolean {
+      if (!this.room || !this.openPeek || !this.isPeekOwner || !payload) {
         return false;
       }
-      this.room.send('peekPlace', {
-        slotIndex,
-        answerCardId: answerCardId ?? '',
-      });
+      const answerCardId = typeof payload.answerCardId === 'string' ? payload.answerCardId : '';
+      const slotIndex = payload.slotIndex;
+      if (typeof slotIndex === 'number') {
+        if (!Number.isInteger(slotIndex) || slotIndex < 0 || answerCardId) {
+          // Indexed path is remove-only — mid-overwrite retired (D2 / peek.md).
+          return false;
+        }
+        this.room.send('peekPlace', { slotIndex, answerCardId: '' });
+        return true;
+      }
+      // Append — omit slotIndex so server pushes (D2).
+      if (!answerCardId) {
+        return false;
+      }
+      this.room.send('peekPlace', { answerCardId });
       return true;
     },
 
@@ -1240,14 +1251,23 @@ export const useGameStore = defineStore('game', {
       const touristsPerPlayer = touristsRaw >= 1 && touristsRaw <= 4 ? Math.floor(touristsRaw) : 4;
       const packTitle = typeof s.packTitle === 'string' ? s.packTitle : '';
 
-      // Shared peek session from schema (everyone sees modal + placements).
+      // Shared peek session from schema (everyone sees modal + dense strip + pool order).
       let openPeek: OpenPeek | null = this.openPeek;
       if (s.peekActive) {
         const difficulty = Number(s.peekDifficulty ?? 0);
         const reward = difficulty === 1 || difficulty === 2 || difficulty === 3 ? difficulty : null;
         const placements: string[] = [];
         s.peekPlacements?.forEach((id) => {
-          placements.push(typeof id === 'string' ? id : '');
+          // Dense filled ids only — skip mid-gap empties if a stale client ever syncs them.
+          if (typeof id === 'string' && id.length > 0) {
+            placements.push(id);
+          }
+        });
+        const poolOrder: string[] = [];
+        s.peekPoolOrder?.forEach((id) => {
+          if (typeof id === 'string' && id.length > 0) {
+            poolOrder.push(id);
+          }
         });
         if (
           reward &&
@@ -1265,6 +1285,7 @@ export const useGameStore = defineStore('game', {
             difficulty: reward,
             reward,
             placements,
+            poolOrder,
           };
         }
       } else if (!s.peekActive) {
@@ -1423,7 +1444,18 @@ export const useGameStore = defineStore('game', {
       const placements: string[] = [];
       if (Array.isArray(placementsRaw)) {
         for (const id of placementsRaw) {
-          placements.push(typeof id === 'string' ? id : '');
+          if (typeof id === 'string' && id.length > 0) {
+            placements.push(id);
+          }
+        }
+      }
+      const poolOrderRaw = raw.poolOrder ?? raw.peekPoolOrder;
+      let poolOrder: string[] = [];
+      if (Array.isArray(poolOrderRaw)) {
+        for (const id of poolOrderRaw) {
+          if (typeof id === 'string' && id.length > 0) {
+            poolOrder.push(id);
+          }
         }
       }
       if (
@@ -1437,6 +1469,15 @@ export const useGameStore = defineStore('game', {
       ) {
         return;
       }
+      // When event omits order, keep schema-mirrored order for the same session (D3/D4 race).
+      if (
+        poolOrder.length === 0 &&
+        this.openPeek &&
+        this.openPeek.sessionId === sessionId &&
+        this.openPeek.poolOrder.length > 0
+      ) {
+        poolOrder = [...this.openPeek.poolOrder];
+      }
       this.openPeek = {
         sessionId,
         pieceId,
@@ -1447,6 +1488,7 @@ export const useGameStore = defineStore('game', {
         difficulty,
         reward: difficulty,
         placements,
+        poolOrder,
       };
     },
 
@@ -1464,10 +1506,19 @@ export const useGameStore = defineStore('game', {
         answerCardId = raw.answerCardId;
       }
       const next = [...this.openPeek.placements];
-      while (next.length <= slotIndex) {
-        next.push('');
+      // Dense strip (design D4-A): remove → splice; append → push at length — never pad/overwrite mid.
+      if (!answerCardId) {
+        if (slotIndex < next.length) {
+          next.splice(slotIndex, 1);
+        } else {
+          return;
+        }
+      } else if (slotIndex === next.length) {
+        next.push(answerCardId);
+      } else {
+        // Mid-overwrite retired (D2) — schema mirror remains truth.
+        return;
       }
-      next[slotIndex] = answerCardId;
       this.openPeek = { ...this.openPeek, placements: next };
     },
 

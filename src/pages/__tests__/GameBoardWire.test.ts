@@ -130,7 +130,8 @@ describe('GamePage board / peek / strip (SC-BOARD-42/46/49/50…54, SC-PIECE-52)
       question: 'Сколько будет 2+2?',
       difficulty: 2,
       reward: 2,
-      placements: ['', ''],
+      placements: [],
+      poolOrder: game.answerCards.map((c) => c.id),
       ...overrides,
     };
   }
@@ -313,13 +314,14 @@ describe('GamePage board / peek / strip (SC-BOARD-42/46/49/50…54, SC-PIECE-52)
     const wrapper = mountPage();
     await flushPromises();
     expect(wrapper.find('[data-testid="peek-question"]').text()).toContain('Сколько будет 2+2?');
-    expect(wrapper.findAll('[data-testid="peek-slot"]')).toHaveLength(2);
+    // Empty strip at open — no N dashed frames (SC-BOARD-89).
+    expect(wrapper.findAll('[data-testid="peek-slot"]')).toHaveLength(0);
     expect(wrapper.find('.peek-modal-card').classes()).toContain('peek-chrome');
 
     const poolCards = wrapper.findAll('[data-testid="peek-answer-chip"]');
     expect(poolCards.length).toBeGreaterThan(0);
     await poolCards[0]!.trigger('click');
-    expect(sendPeekPlace).toHaveBeenCalled();
+    expect(sendPeekPlace).toHaveBeenCalledWith({ answerCardId: 'a1' });
 
     game.openPeek = {
       ...game.openPeek!,
@@ -373,15 +375,23 @@ describe('GamePage board / peek / strip (SC-BOARD-42/46/49/50…54, SC-PIECE-52)
       difficulty: 1,
       reward: 1,
     });
-    const sendPeekPlace = vi
-      .spyOn(game, 'sendPeekPlace')
-      .mockImplementation((slotIndex, answerCardId) => {
-        if (!game.openPeek) return false;
-        const next = [...game.openPeek.placements];
-        next[slotIndex] = answerCardId ?? '';
-        game.openPeek = { ...game.openPeek, placements: next };
-        return true;
-      });
+    const sendPeekPlace = vi.spyOn(game, 'sendPeekPlace').mockImplementation((payload) => {
+      if (!game.openPeek) return false;
+      const next = [...game.openPeek.placements];
+      if (typeof payload.slotIndex === 'number') {
+        if (!payload.answerCardId) {
+          next.splice(payload.slotIndex, 1);
+        } else if (payload.slotIndex === next.length) {
+          next.push(payload.answerCardId);
+        } else if (payload.slotIndex < next.length) {
+          next[payload.slotIndex] = payload.answerCardId;
+        }
+      } else if (payload.answerCardId) {
+        next.push(payload.answerCardId);
+      }
+      game.openPeek = { ...game.openPeek, placements: next };
+      return true;
+    });
 
     const wrapper = mountPage();
     await flushPromises();
@@ -396,8 +406,8 @@ describe('GamePage board / peek / strip (SC-BOARD-42/46/49/50…54, SC-PIECE-52)
     await flushPromises();
 
     expect(sendPeekPlace).toHaveBeenCalledTimes(2);
-    expect(sendPeekPlace).toHaveBeenNthCalledWith(1, 0, 'a1');
-    expect(sendPeekPlace).toHaveBeenNthCalledWith(2, 1, 'a1');
+    expect(sendPeekPlace).toHaveBeenNthCalledWith(1, { answerCardId: 'a1' });
+    expect(sendPeekPlace).toHaveBeenNthCalledWith(2, { answerCardId: 'a1' });
     expect(game.openPeek!.placements).toEqual(['a1', 'a1']);
 
     // Reuse: no disabled / used / primary consumed chrome after place (SC-BOARD-49).
@@ -426,8 +436,8 @@ describe('GamePage board / peek / strip (SC-BOARD-42/46/49/50…54, SC-PIECE-52)
 
     await filledSlots[0]!.trigger('click');
     await flushPromises();
-    expect(sendPeekPlace).toHaveBeenCalledWith(0, '');
-    expect(game.openPeek!.placements).toEqual(['', 'a1']);
+    expect(sendPeekPlace).toHaveBeenCalledWith({ slotIndex: 0, answerCardId: '' });
+    expect(game.openPeek!.placements).toEqual(['a1']);
 
     wrapper.unmount();
   });
@@ -625,43 +635,38 @@ describe('GamePage board / peek / strip (SC-BOARD-42/46/49/50…54, SC-PIECE-52)
     wrapper.unmount();
   });
 
-  it('SC-BOARD-51: empty slots blank dashed; filled half-size with primary border', async () => {
+  it('SC-BOARD-89/91: empty strip reserves height; no dashed length frames; nowrap scroll', async () => {
     const game = seedPlayingSeat(2);
-    openPeekFixture(game, { placements: ['', ''] });
+    openPeekFixture(game, { placements: [] });
 
     const wrapper = mountPage();
     await flushPromises();
 
-    const slots = wrapper.findAll('[data-testid="peek-slot"]');
-    expect(slots).toHaveLength(2);
-    for (const slot of slots) {
-      expect(slot.classes()).toContain('peek-slot--portrait');
-      expect(slot.classes()).not.toContain('peek-slot--filled');
-      expect(slot.text().trim()).toBe('');
-      expect(slot.text()).not.toContain('game.peekSlotEmpty');
-      expect(slot.text()).not.toMatch(/Слот/i);
-    }
+    const strip = wrapper.find('[data-testid="peek-slots"]');
+    expect(strip.exists()).toBe(true);
+    expect(wrapper.findAll('[data-testid="peek-slot"]')).toHaveLength(0);
 
-    game.openPeek = { ...game.openPeek!, placements: ['a1', ''] };
+    game.openPeek = { ...game.openPeek!, placements: ['a1'] };
     await flushPromises();
 
     const after = wrapper.findAll('[data-testid="peek-slot"]');
+    expect(after).toHaveLength(1);
     expect(after[0]!.classes()).toContain('peek-slot--filled');
     expect(after[0]!.classes()).toContain('peek-slot--portrait');
     expect(after[0]!.find('.peek-slot__label').text()).toContain('Четыре');
-    expect(after[1]!.classes()).not.toContain('peek-slot--filled');
-    expect(after[1]!.text().trim()).toBe('');
 
     const { readFileSync } = await import('node:fs');
     const path = await import('node:path');
+    const pageSrc = readFileSync(path.resolve(__dirname, '../GamePage.vue'), 'utf8');
     const appScss = readFileSync(path.resolve(__dirname, '../../css/app.scss'), 'utf8');
+    expect(pageSrc).toMatch(/\.peek-slots\s*\{[^}]*flex-wrap:\s*nowrap/s);
+    expect(pageSrc).toMatch(/\.peek-slots\s*\{[^}]*overflow-x:\s*auto/s);
+    expect(pageSrc).toMatch(
+      /\.peek-slots\s*\{[^}]*min-height:\s*calc\(var\(--peek-tile-max-w,\s*43px\)\s*\*\s*206\s*\/\s*156\)/s,
+    );
+    expect(pageSrc).toMatch(/\.peek-slots\s+\.peek-slot--portrait\s*\{[^}]*flex-shrink:\s*0/s);
+    expect(pageSrc).toMatch(/scrollIntoView/);
     expect(appScss).toMatch(/--peek-tile-max-w:\s*43px/);
-    expect(appScss).toMatch(
-      /\.peek-slot--portrait,\s*\n\.peek-slot-like--portrait\s*\{[^}]*max-width:\s*var\(--peek-tile-max-w/s,
-    );
-    expect(appScss).toMatch(
-      /\.peek-slot--portrait,\s*\n\.peek-slot-like--portrait\s*\{[^}]*aspect-ratio:\s*156\s*\/\s*206/s,
-    );
     expect(appScss).toMatch(
       /\.peek-slot--portrait\.peek-slot--filled[\s\S]*?border:\s*1px\s+solid\s+#1976d2/s,
     );
@@ -676,7 +681,9 @@ describe('GamePage board / peek / strip (SC-BOARD-42/46/49/50…54, SC-PIECE-52)
       content: `Ответ ${i + 1}`,
       description: i === 0 ? 'ед.' : '',
     }));
-    openPeekFixture(game);
+    // Shuffled session order — must not fall back to pack index order (SC-BOARD-92).
+    const shuffled = [...game.answerCards.map((c) => c.id)].reverse();
+    openPeekFixture(game, { poolOrder: shuffled });
 
     const wrapper = mountPage();
     await flushPromises();
@@ -687,8 +694,14 @@ describe('GamePage board / peek / strip (SC-BOARD-42/46/49/50…54, SC-PIECE-52)
     const cards = pool.findAll('[data-testid="peek-answer-chip"]');
     expect(cards).toHaveLength(17);
     expect(cards.every((c) => c.classes().includes('peek-answer-mini'))).toBe(true);
-    expect(cards[0]!.find('.peek-answer-mini__primary').text()).toContain('Ответ 1');
-    expect(cards[0]!.find('.peek-answer-mini__secondary').text()).toContain('ед.');
+    expect(cards[0]!.find('.peek-answer-mini__primary').text()).toContain('Ответ 17');
+    expect(cards[16]!.find('.peek-answer-mini__primary').text()).toContain('Ответ 1');
+    expect(cards[16]!.find('.peek-answer-mini__secondary').text()).toContain('ед.');
+
+    // Empty poolOrder → no pack-order fallback flash.
+    game.openPeek = { ...game.openPeek!, poolOrder: [] };
+    await flushPromises();
+    expect(wrapper.findAll('[data-testid="peek-answer-chip"]')).toHaveLength(0);
 
     // Contract: 4 half-size cols + max-height for ≤4 rows + overflow-y scroll.
     const { readFileSync } = await import('node:fs');
@@ -707,13 +720,19 @@ describe('GamePage board / peek / strip (SC-BOARD-42/46/49/50…54, SC-PIECE-52)
 
   it('SC-BOARD-53: peeker sees full-width primary submit; spectator does not', async () => {
     const game = seedPlayingSeat(2);
-    openPeekFixture(game, { placements: ['a1', 'a2'] });
+    openPeekFixture(game, { placements: [] });
 
     const wrapper = mountPage();
     await flushPromises();
 
     const submitBtn = wrapper.find('[data-testid="peek-submit"]');
     expect(submitBtn.exists()).toBe(true);
+    expect(submitBtn.attributes('disabled')).toBeDefined();
+
+    game.openPeek = { ...game.openPeek!, placements: ['a1'] };
+    await flushPromises();
+    expect(wrapper.find('[data-testid="peek-submit"]').attributes('disabled')).toBeUndefined();
+
     expect(submitBtn.classes()).toContain('peek-submit-btn');
     expect(submitBtn.classes()).toContain('full-width');
     expect(submitBtn.attributes('data-color')).toBe('primary');
