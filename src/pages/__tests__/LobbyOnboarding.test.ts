@@ -275,10 +275,13 @@ describe('Lobby onboarding UI (SC-ONBOARD-01…08, 10…12)', () => {
 
   it('SC-ONBOARD-10: welcome body includes journey sentence', async () => {
     // setup.ts stubs $t → key; assert catalog copy + LobbyPage wiring (no live i18n).
-    expect(enUS.lobby.onboarding.welcomeBody).toContain(
+    expect(enUS.lobby.onboarding.welcomeBody.startsWith(
       'В нашем путешествии ты узнаешь много нового!',
-    );
+    )).toBe(true);
     expect(enUS.lobby.onboarding.welcomeBody).toContain('как начать партию в лобби');
+    expect(enUS.lobby.onboarding.roomsHint).toBe(
+      'Или войдите в одну из уже созданных игр.',
+    );
     expect(lobbyPageSrc).toMatch(/\$t\(['"]lobby\.onboarding\.welcomeBody['"]\)/);
 
     wrapper = getWrapper();
