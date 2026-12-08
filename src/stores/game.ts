@@ -561,6 +561,11 @@ export const useGameStore = defineStore('game', {
      * clears the room (header leave lives in App.vue; D1 / redesign-game-hud).
      */
     consentedLeaving: boolean;
+    /**
+     * Local mirror of client-owned `trainingPause` send (design D3 / SC-GAMEON-15).
+     * Not a synced schema field — used for frozen turn ring + unmount cleanup.
+     */
+    trainingPauseActive: boolean;
     status: GameStatus;
     error: string | null;
     listing: boolean;
@@ -597,6 +602,7 @@ export const useGameStore = defineStore('game', {
     allJailWarning: false,
     sayEvents: [],
     consentedLeaving: false,
+    trainingPauseActive: false,
     status: 'idle',
     error: null,
     listing: false,
@@ -834,6 +840,15 @@ export const useGameStore = defineStore('game', {
       try {
         // Consented leave: clear tourist reconnect token (D3).
         clearTouristReconnect();
+
+        // End training pause FIRST while room is still connected — before any
+        // await (unsubscribeLobby hang must not leave the table paused).
+        // Always attempt clear: local flag may be stale after soft-drop reset
+        // while the server still holds the owner pause (SC-GAMEON-15 / D3).
+        if (this.room) {
+          this.sendTrainingPause(false);
+        }
+
         // logout / leave screen: drop lobby subscription with any session reset
         await this.unsubscribeLobby();
 
@@ -1032,12 +1047,37 @@ export const useGameStore = defineStore('game', {
     },
 
     /**
+     * Training pause for game onboarding bundles (design D3 / SC-GAMEON-15).
+     * Only via store — GamePage must not `room.send` directly.
+     * Payload: `{ active: boolean }` literal `trainingPause`.
+     */
+    sendTrainingPause(active: boolean): boolean {
+      const room = this.room as { send?: (type: string, message?: unknown) => void } | null;
+      if (!room || typeof room.send !== 'function') {
+        return false;
+      }
+      const next = Boolean(active);
+      room.send('trainingPause', { active: next });
+      this.trainingPauseActive = next;
+      return true;
+    },
+
+    /**
      * Detach a prior tourist room without touching the lobby subscription.
      * Lobby stays live until enter succeeds (SC-LOBBY-01 / SC-LOBBY-05).
      * Consented leave of a live prior tourist → clear reconnect token.
      */
     async _leaveTouristRoom() {
       const room = this.room;
+      // Clear training pause on the live socket before detach (same as leaveGame).
+      // Soft-drop `_resetRoomState` can wipe the local flag while the server still
+      // holds the pause — always attempt false when a room handle exists.
+      if (room) {
+        this.sendTrainingPause(false);
+      } else {
+        this.trainingPauseActive = false;
+      }
+
       this.room = null;
       this.roomId = null;
       this.sessionId = null;
@@ -1381,6 +1421,8 @@ export const useGameStore = defineStore('game', {
       this.roomId = room.roomId;
       this.sessionId = room.sessionId;
       this.status = 'waiting';
+      // Fresh attach — GamePage re-asserts pause if a bundle is still open after soft-drop.
+      this.trainingPauseActive = false;
       this.sayEvents = [];
       this.removedTaskKeys = [];
       this.holdingGrilleKeys = [];
@@ -1729,6 +1771,7 @@ export const useGameStore = defineStore('game', {
       this._clearPeekStatusFlash();
       this.allJailWarning = false;
       this.sayEvents = [];
+      this.trainingPauseActive = false;
       this.status = 'idle';
     },
   },

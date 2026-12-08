@@ -7,6 +7,7 @@ import { createPinia, setActivePinia } from 'pinia';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import LobbyPage from '@/pages/LobbyPage.vue';
+import { GAME_ONBOARDING_BUNDLE_IDS, GAME_ONBOARDING_STORAGE_KEY } from '@/stores/gameOnboarding';
 import { LOBBY_ONBOARDING_STORAGE_KEY } from '@/stores/lobbyOnboarding';
 
 const lobbyPageSrc = readFileSync(
@@ -150,8 +151,12 @@ const stubs = {
   },
   'q-banner': true,
   'q-dialog': {
-    props: ['modelValue'],
-    template: '<div v-if="modelValue"><slot /></div>',
+    props: {
+      modelValue: { type: Boolean, default: false },
+      persistent: { type: Boolean, default: false },
+    },
+    template:
+      '<div v-if="modelValue" class="q-dialog-stub" :data-persistent="persistent ? \'1\' : \'0\'" v-bind="$attrs"><slot /></div>',
   },
   'q-card': { template: '<div><slot /></div>' },
   'q-card-section': { template: '<div><slot /></div>' },
@@ -246,6 +251,11 @@ describe('lobby create & listing wire (SC-LOBBY-21…31)', () => {
   beforeEach(() => {
     // Skip lobby onboarding welcome so create/listing asserts stay isolated.
     localStorage.setItem(LOBBY_ONBOARDING_STORAGE_KEY, JSON.stringify({ completed: true }));
+    // Existing create/join asserts assume training gate is off (game catalog done).
+    localStorage.setItem(
+      GAME_ONBOARDING_STORAGE_KEY,
+      JSON.stringify({ doneBundles: [...GAME_ONBOARDING_BUNDLE_IDS] }),
+    );
     setActivePinia(createPinia());
 
     mapsState.list = [
@@ -808,5 +818,116 @@ describe('lobby create & listing wire (SC-LOBBY-21…31)', () => {
     expect(gameState.joinGame).toHaveBeenCalledTimes(1);
     joinGate.resolve({ roomId: 'r-busy' });
     await flushPromises();
+  });
+
+  function leaveGameTrainingIncomplete() {
+    localStorage.removeItem(GAME_ONBOARDING_STORAGE_KEY);
+    setActivePinia(createPinia());
+  }
+
+  it('SC-LOBBY-60: create people blocked while game training incomplete', async () => {
+    leaveGameTrainingIncomplete();
+    await openCreate();
+    await wrapper!.get('[data-test-id="opt-map-m"]').trigger('click');
+    await flushPromises();
+    await wrapper!.get('[data-test-id="seat-3"]').setValue(true);
+    // Default opponentMode is people.
+    await wrapper!.get('[data-test-id="opt-pack-p"]').trigger('click');
+    await flushPromises();
+    await wrapper!.get('[data-test-id="check-s1"]').setValue(true);
+    await flushPromises();
+
+    await wrapper!.get('[data-test-id="lobby-create-confirm"]').trigger('click');
+    await flushPromises();
+
+    expect(gameState.createGame).not.toHaveBeenCalled();
+    const dialog = wrapper!.find('[data-test-id="lobby-training-people-only"]');
+    expect(dialog.exists()).toBe(true);
+    expect(dialog.attributes('data-persistent')).toBe('1');
+    expect(dialog.text()).toContain('lobby.onboarding.trainingPeopleOnlyBody');
+    expect(wrapper!.find('[data-test-id="lobby-training-people-only-ok"]').text()).toContain(
+      'lobby.onboarding.trainingPeopleOnlyOk',
+    );
+  });
+
+  it('SC-LOBBY-61: join people blocked while game training incomplete', async () => {
+    leaveGameTrainingIncomplete();
+    gameState.joinGame = vi.fn().mockResolvedValue({ roomId: 'r-people' });
+    gameState.rooms = [
+      {
+        roomId: 'r-people',
+        clients: 1,
+        maxClients: 8,
+        metadata: {
+          status: 'waiting',
+          seats: 1,
+          maxSeats: 2,
+          mapGrid: '1'.repeat(100),
+          touristsPerPlayer: 2,
+          packTitle: 'Pack',
+          taskSetLabels: [{ taskSetId: 's1', taskCount: 10 }],
+        },
+      },
+    ];
+    wrapper = mount(LobbyPage, { global: { stubs } });
+    await flushPromises();
+
+    // Card `@open` path (join-btn uses `@click.stop` which stub emits without native Event).
+    await wrapper.find('[data-test-id="lobby-room-r-people"]').trigger('click');
+    await flushPromises();
+
+    expect(gameState.joinGame).not.toHaveBeenCalled();
+    const dialog = wrapper.find('[data-test-id="lobby-training-people-only"]');
+    expect(dialog.exists()).toBe(true);
+    expect(dialog.text()).toContain('lobby.onboarding.trainingPeopleOnlyBody');
+  });
+
+  it('SC-LOBBY-62: solo create allowed while game training incomplete', async () => {
+    leaveGameTrainingIncomplete();
+    await openCreate();
+    await wrapper!.get('[data-test-id="opt-map-m"]').trigger('click');
+    await flushPromises();
+    await wrapper!.get('[data-test-id="seat-1"]').setValue(true);
+    await wrapper!.get('[data-test-id="opt-pack-p"]').trigger('click');
+    await flushPromises();
+    await wrapper!.get('[data-test-id="check-s1"]').setValue(true);
+    await flushPromises();
+
+    await wrapper!.get('[data-test-id="lobby-create-confirm"]').trigger('click');
+    await flushPromises();
+
+    expect(wrapper!.find('[data-test-id="lobby-training-people-only"]').exists()).toBe(false);
+    expect(gameState.createGame).toHaveBeenCalledWith({
+      mapId: 'map-m',
+      packId: 'pack-p',
+      taskSetIds: ['s1'],
+      maxSeats: 1,
+      opponentMode: 'people',
+    });
+  });
+
+  it('SC-LOBBY-63: AI create allowed while game training incomplete', async () => {
+    leaveGameTrainingIncomplete();
+    await openCreate();
+    await wrapper!.get('[data-test-id="opt-map-m"]').trigger('click');
+    await flushPromises();
+    await wrapper!.get('[data-test-id="seat-3"]').setValue(true);
+    await wrapper!.get('[data-test-id="opponent-ai"]').setValue(true);
+    await wrapper!.get('[data-test-id="opt-pack-p"]').trigger('click');
+    await flushPromises();
+    await wrapper!.get('[data-test-id="check-s1"]').setValue(true);
+    await flushPromises();
+
+    await wrapper!.get('[data-test-id="lobby-create-confirm"]').trigger('click');
+    await flushPromises();
+
+    expect(wrapper!.find('[data-test-id="lobby-training-people-only"]').exists()).toBe(false);
+    expect(gameState.createGame).toHaveBeenCalledWith({
+      mapId: 'map-m',
+      packId: 'pack-p',
+      taskSetIds: ['s1'],
+      maxSeats: 3,
+      opponentMode: 'ai',
+    });
   });
 });

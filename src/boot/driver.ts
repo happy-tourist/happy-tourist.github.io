@@ -2,6 +2,8 @@ import { defineBoot } from '#q-app';
 import { Vue3DriverPlugin } from '@gfmois/vue3-driver';
 import 'driver.js/dist/driver.css';
 
+import { getActiveDriverScope, setActiveDriverScope } from '@/lib/activeDriverScope';
+import { useGameOnboardingStore } from '@/stores/gameOnboarding';
 import { useLobbyOnboardingStore } from '@/stores/lobbyOnboarding';
 
 export default defineBoot(({ app }) => {
@@ -28,10 +30,18 @@ export default defineBoot(({ app }) => {
     nextBtnText: tChrome('lobby.onboarding.next', chromeFallback.next),
     prevBtnText: tChrome('lobby.onboarding.prev', chromeFallback.prev),
     doneBtnText: tChrome('lobby.onboarding.done', chromeFallback.done),
-    // Segment end / explicit dismiss → mark only activeHintId if still set (D3 / SC-ONBOARD-04).
-    // Abort paths clear activeHintId before destroy so this is a no-op.
+    // Plugin does not pass scope — route by session flag (design D2).
+    // Lobby: mark active hint when still set. Game: mid-dismiss ≠ markBundleDone.
     onDestroyed: () => {
-      useLobbyOnboardingStore().onTourDestroyed();
+      const scope = getActiveDriverScope();
+      setActiveDriverScope(null);
+      if (scope === 'game') {
+        useGameOnboardingStore().onTourDestroyed();
+        return;
+      }
+      if (scope === 'lobby') {
+        useLobbyOnboardingStore().onTourDestroyed();
+      }
     },
   });
 });

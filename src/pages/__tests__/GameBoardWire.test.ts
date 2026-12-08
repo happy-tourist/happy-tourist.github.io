@@ -5,6 +5,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 import GamePage from '@/pages/GamePage.vue';
 import { touristLayoutGrid } from '@/lib/boardGeometry';
 import { useGameStore, type GameSeat } from '@/stores/game';
+import { useGameOnboardingStore } from '@/stores/gameOnboarding';
 
 const routerPush = vi.fn().mockResolvedValue(undefined);
 
@@ -44,10 +45,11 @@ function seatWithPieces(count: number): GameSeat {
 }
 
 function seedPlayingSeat(count: number) {
+  useGameOnboardingStore().markAllDone();
   const game = useGameStore();
   const seat = seatWithPieces(count);
   game.$patch({
-    room: { roomId: 'r1' } as never,
+    room: { roomId: 'r1', send: vi.fn() } as never,
     roomId: 'r1',
     sessionId: 's1',
     phase: 'playing',

@@ -5,6 +5,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import GamePage from '@/pages/GamePage.vue';
 import { touristLayoutGrid } from '@/lib/boardGeometry';
 import { useGameStore } from '@/stores/game';
+import { useGameOnboardingStore } from '@/stores/gameOnboarding';
 
 const { mockPreload } = vi.hoisted(() => ({
   mockPreload: vi.fn().mockResolvedValue(undefined),
@@ -45,9 +46,10 @@ describe('GamePage static image preload (SC-BOARD-96)', () => {
     mockPreload.mockClear();
     mockPreload.mockResolvedValue(undefined);
 
+    useGameOnboardingStore().markAllDone();
     const game = useGameStore();
     game.$patch({
-      room: { roomId: 'r1' } as never,
+      room: { roomId: 'r1', send: vi.fn() } as never,
       roomId: 'r1',
       sessionId: 's1',
       phase: 'playing',

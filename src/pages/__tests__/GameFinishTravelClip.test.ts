@@ -6,6 +6,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import GamePage from '@/pages/GamePage.vue';
 import { touristLayoutGrid } from '@/lib/boardGeometry';
 import { useGameStore, type GameSeat } from '@/stores/game';
+import { useGameOnboardingStore } from '@/stores/gameOnboarding';
 
 const routerPush = vi.fn().mockResolvedValue(undefined);
 
@@ -39,9 +40,11 @@ function seatBase(pieces: GameSeat['pieces']): GameSeat {
 }
 
 function seedPlaying(pieces: GameSeat['pieces']) {
+  // Existing finish/return cases assume free play — skip game training (SC-GAMEON).
+  useGameOnboardingStore().markAllDone();
   const game = useGameStore();
   game.$patch({
-    room: { roomId: 'r1' } as never,
+    room: { roomId: 'r1', send: vi.fn() } as never,
     roomId: 'r1',
     sessionId: 's1',
     phase: 'playing',

@@ -43,7 +43,7 @@
 
     <!-- Shared peek modal — dots+badge, growing strip, shuffled pool (SC-BOARD-46/49/50…54/89…92). -->
     <q-dialog :model-value="Boolean(game.openPeek)" persistent>
-      <q-card class="peek-modal-card peek-chrome">
+      <q-card class="peek-modal-card peek-chrome" data-test-id="game-onboarding-peek-window">
         <q-card-section class="peek-modal-body">
           <div class="peek-diff-header" data-testid="peek-diff-header">
             <div
@@ -215,6 +215,7 @@
         class="tourist-board"
         :class="{ 'tourist-board--interactive': isInteractive }"
         :style="tileSkinCssVars()"
+        data-test-id="game-onboarding-legal-moves"
       >
         <div
           v-for="(tile, i) in boardTiles"
@@ -230,6 +231,7 @@
             },
           ]"
           :style="tile.style"
+          :data-test-id="tileOnboardingTestId(tile)"
           @click="onTileClick(tile)"
         >
           <span v-if="tile.difficulty" class="tile-difficulty">{{ tile.difficulty }}</span>
@@ -245,6 +247,7 @@
             'piece--disappearing': piece.disappearing,
           }"
           :style="pieceStyle(piece)"
+          :data-test-id="isOwnPiece(piece) ? 'game-onboarding-own-piece' : undefined"
           @click.stop="onPieceClick(piece)"
           @transitionend="onPieceTransitionEnd($event)"
         >
@@ -254,6 +257,7 @@
             v-if="(piece.knowledge ?? 0) > 0"
             class="piece-badge piece-badge--knowledge"
             data-testid="piece-knowledge-badge"
+            :data-test-id="isOwnPiece(piece) ? 'game-onboarding-own-knowledge' : undefined"
           >
             <q-icon name="lightbulb" size="12px" aria-hidden="true" />
             {{ piece.knowledge }}
@@ -303,6 +307,7 @@
           :key="`rescue-${rescue.pieceId}`"
           type="button"
           class="rescue-affordance"
+          data-test-id="game-onboarding-rescue"
           :aria-label="$t('game.rescueAffordance')"
           :style="rescueAffordanceStyle(rescue)"
           @click.stop="onRescueClick(rescue.pieceId)"
@@ -320,7 +325,11 @@
           <template v-for="item in bottomHudItems" :key="item.key">
             <!-- touristsPerPlayer strip slots by piece id (SC-PIECE-09/52; D3).
                  No compact chip / q-menu (SC-PIECE-29/30 removed). -->
-            <div v-if="item.kind === 'strip' && mySeat" class="my-tourist-strip">
+            <div
+              v-if="item.kind === 'strip' && mySeat"
+              class="my-tourist-strip"
+              data-test-id="game-onboarding-strip"
+            >
               <div
                 class="my-tourist-slots"
                 :class="{ 'my-tourist-slots--interactive': isInteractive }"
@@ -337,6 +346,11 @@
                       selectedPieceId === pieceId && !isStripSlotFinished(pieceId),
                     'my-tourist-slot--returning': returningPieceId === pieceId,
                   }"
+                  :data-test-id="
+                    isStripSlotFinished(pieceId)
+                      ? 'game-onboarding-finish-strip'
+                      : 'game-onboarding-strip-piece'
+                  "
                   @click="onStripSlotClick(pieceId)"
                 >
                   <img
@@ -383,6 +397,7 @@
                     v-if="canReturn(pieceId)"
                     type="button"
                     class="return-affordance"
+                    data-test-id="game-onboarding-return"
                     :aria-label="$t('game.returnAffordance')"
                     @click.stop="onReturnAffordanceClick(pieceId)"
                   >
@@ -414,6 +429,7 @@
                   :color="turnRingColor(item.marker)"
                   :track-color="showTurnRing(item.marker) ? 'grey-4' : 'transparent'"
                   class="presence-progress presence-progress--outer"
+                  data-test-id="game-onboarding-own-turn-ring"
                 />
                 <q-circular-progress
                   :min="0"
@@ -530,14 +546,27 @@
         </div>
       </div>
     </div>
+
+    <!-- Game onboarding Driver hosts (design D2) — remount via driveSegmentKey. -->
+    <span
+      v-for="(step, index) in driveSegmentSteps"
+      :key="`${driveSegmentKey}-${step.stepId}`"
+      v-driver-step="activeDriverSteps[index]"
+      class="game-onboarding-step-host"
+      aria-hidden="true"
+      data-test-id="game-onboarding-step-host"
+      :data-step-id="step.stepId"
+    />
   </q-page>
 </template>
 
 <script setup lang="ts">
+import { useDriver } from '@gfmois/vue3-driver';
+import type { Driver, DriveStep, HookOpts } from 'driver.js';
+import { storeToRefs } from 'pinia';
 import { computed, nextTick, onMounted, onUnmounted, ref, watch } from 'vue';
 import { useI18n } from 'vue-i18n';
 import { useRoute, useRouter } from 'vue-router';
-import { storeToRefs } from 'pinia';
 
 import tourist1 from '@/assets/tourists/tourist1.png';
 import tourist2 from '@/assets/tourists/tourist2.png';
@@ -553,6 +582,26 @@ import boardRescueIcon from '@/assets/board/rescue.png';
 import boardSayIcon from '@/assets/board/say.png';
 // peek.png / push.png / end-turn.png retired (SC-BOARD-84 / SC-MOVE-114 / SC-PRESENCE-55).
 import GameKnowledgeStandingsTable from '@/components/GameKnowledgeStandingsTable.vue';
+import { setActiveDriverScope } from '@/lib/activeDriverScope';
+import {
+  buildBoardTiles as buildTilesFromGrid,
+  parseBoardGeometry,
+  type BoardTile as GeoBoardTile,
+} from '@/lib/boardGeometry';
+import {
+  BOARD_CENTER,
+  pickNearestActionablePieceId,
+  type ActionableCandidate,
+} from '@/lib/focusActionable';
+import { stepsForBundle, type GameOnboardingStepDef } from '@/lib/gameOnboardingSteps';
+import { preloadGameImages } from '@/lib/preloadGameImages';
+import { tileSkinCssVars } from '@/lib/tileSkins';
+import {
+  travelClipIsDisappearing,
+  travelClipPaintCell,
+  type TravelClip,
+  type TravelClipKind,
+} from '@/lib/travelClip';
 import {
   useGameStore,
   countEligibleSeats,
@@ -564,24 +613,7 @@ import {
   isFinishedPiece,
   turnRemainingSeconds,
 } from '@/stores/game';
-import {
-  buildBoardTiles as buildTilesFromGrid,
-  parseBoardGeometry,
-  type BoardTile as GeoBoardTile,
-} from '@/lib/boardGeometry';
-import {
-  BOARD_CENTER,
-  pickNearestActionablePieceId,
-  type ActionableCandidate,
-} from '@/lib/focusActionable';
-import { tileSkinCssVars } from '@/lib/tileSkins';
-import { preloadGameImages } from '@/lib/preloadGameImages';
-import {
-  travelClipIsDisappearing,
-  travelClipPaintCell,
-  type TravelClip,
-  type TravelClipKind,
-} from '@/lib/travelClip';
+import { useGameOnboardingStore, type GameOnboardingBundleId } from '@/stores/gameOnboarding';
 
 /** Reconnect grace length (seconds) — matches server / design D1. */
 const GRACE_SECONDS = 30;
@@ -759,6 +791,8 @@ function touristSrc(touristId: number): string {
 
 const { t } = useI18n();
 const game = useGameStore();
+const gameOnboarding = useGameOnboardingStore();
+const driver = useDriver();
 const {
   mySeat,
   isMyTurn,
@@ -770,6 +804,23 @@ const {
   myFinishedStripPieceIds,
   isPeekOwner,
 } = storeToRefs(game);
+
+/** Active Driver segment for a game training bundle (design D2). */
+const driveSegmentSteps = ref<GameOnboardingStepDef[]>([]);
+const driveSegmentKey = ref(0);
+const driveBundleId = ref<GameOnboardingBundleId | null>(null);
+/** Prevent overlapping startBundle from parallel watchers. */
+let gameHintStartLocked = false;
+/** Queued bundles waiting while another tour is active. */
+const pendingGameBundles = ref<GameOnboardingBundleId[]>([]);
+/** Held catapult queue while catapult training bundle is active (D5 / SC-BOARD-100). */
+const catapultTrainingHoldItems = ref<CatapultQueueItem[] | null>(null);
+const catapultTrainingHoldKey = ref<string | null>(null);
+/**
+ * Frozen outer-ring seconds while training pause parks `turnUntil=0` (design D3).
+ * Captured when pause starts; cleared when pause ends.
+ */
+const frozenTurnRingSeconds = ref<number | null>(null);
 
 /** Synced map grid → geometry (SC-BOARD-01/40); fallback until first sync. */
 const boardGeometry = computed(() => parseBoardGeometry(game.grid));
@@ -1975,13 +2026,17 @@ function showGraceRing(marker: PresenceMarker): boolean {
 /**
  * Active turn countdown on current-turn seat while deadline is synced (SC-PRESENCE-54/10).
  * Outer progress keeps reserved chrome when inactive (SC-PRESENCE-11).
+ * While training pause parks `turnUntil=0`, keep a frozen outer ring (design D3 / SC-GAMEON-03).
  */
 function showTurnRing(marker: PresenceMarker): boolean {
+  if (!marker.isCurrentTurn || game.phase !== 'playing') {
+    return false;
+  }
+  if (game.turnUntil > 0 && game.turnBudgetSeconds > 0) {
+    return true;
+  }
   return (
-    marker.isCurrentTurn &&
-    game.phase === 'playing' &&
-    game.turnUntil > 0 &&
-    game.turnBudgetSeconds > 0
+    game.trainingPauseActive && frozenTurnRingSeconds.value != null && game.turnBudgetSeconds > 0
   );
 }
 
@@ -1992,7 +2047,10 @@ function turnRingValue(marker: PresenceMarker): number {
   if (!showTurnRing(marker)) {
     return 0;
   }
-  return turnRemainingSeconds(game.turnUntil, game.turnBudgetSeconds, nowMs.value);
+  if (game.turnUntil > 0) {
+    return turnRemainingSeconds(game.turnUntil, game.turnBudgetSeconds, nowMs.value);
+  }
+  return frozenTurnRingSeconds.value ?? 0;
 }
 
 /** Blue multi; red leftover single-eligible (SC-PRESENCE-08/09). */
@@ -2001,6 +2059,67 @@ function turnRingColor(marker: PresenceMarker): string {
     return 'transparent';
   }
   return game.isSoloBudget ? 'negative' : 'primary';
+}
+
+/** Own unfinished piece occupies this cell (onboarding highlight anchors). */
+function isOwnPieceCell(row: number, col: number): boolean {
+  const seat = mySeat.value;
+  if (!seat) {
+    return false;
+  }
+  return seat.pieces.some((p) => !p.finished && p.row === row && p.col === col);
+}
+
+/** Own trapped piece cell — jail bundle highlight. */
+function isJailHighlightCell(row: number, col: number): boolean {
+  const seat = mySeat.value;
+  if (!seat) {
+    return false;
+  }
+  return seat.pieces.some((p) => p.trapped && !p.finished && p.row === row && p.col === col);
+}
+
+/** Catapult training hold / revealing cell for own piece. */
+function isCatapultHighlightCell(row: number, col: number): boolean {
+  const key = cellKey(row, col);
+  if (catapultTrainingHoldKey.value === key) {
+    return true;
+  }
+  if (!game.revealingCatapultKeys.includes(key)) {
+    return false;
+  }
+  return isOwnPieceCell(row, col) || ownPieceWasOnCatapultCell(row, col);
+}
+
+function ownPieceWasOnCatapultCell(row: number, col: number): boolean {
+  // During hold the piece stays pinned on the catapult cell.
+  return Boolean(
+    catapultTrainingHoldKey.value && catapultTrainingHoldKey.value === cellKey(row, col),
+  );
+}
+
+/**
+ * Board cell Driver anchors (SC-GAMEON-02/08/10).
+ * Jail/catapult outrank generic own-cell so trapped/catapult targets stay findable.
+ */
+function tileOnboardingTestId(tile: {
+  kind: string;
+  row: number;
+  col: number;
+}): string | undefined {
+  if (tile.kind === 'center') {
+    return 'game-onboarding-finish-cell';
+  }
+  if (isJailHighlightCell(tile.row, tile.col)) {
+    return 'game-onboarding-jail-cell';
+  }
+  if (isCatapultHighlightCell(tile.row, tile.col)) {
+    return 'game-onboarding-catapult-cell';
+  }
+  if (isOwnPieceCell(tile.row, tile.col)) {
+    return 'game-onboarding-own-cell';
+  }
+  return undefined;
 }
 
 /** Affordance only on own online seated marker (SC-SAY-07/08). */
@@ -2760,6 +2879,7 @@ function enqueueCatapultPresentations(
     }
   }
 
+  const newItems: CatapultQueueItem[] = [];
   for (let i = 0; i < orderedNew.length; i++) {
     const key = orderedNew[i]!;
     const cell = cells[i]!;
@@ -2781,7 +2901,7 @@ function enqueueCatapultPresentations(
     // First hop may need synthesized land; later chain hops land via prior fling travel.
     const landFrom = i === 0 ? chainLandFrom : null;
 
-    catapultQueue.push({
+    newItems.push({
       key,
       row: cell.row,
       col: cell.col,
@@ -2791,6 +2911,22 @@ function enqueueCatapultPresentations(
       travelTo,
       finishes: itemFinishes,
     });
+  }
+
+  // Training: static hold + pause ASAP before presentation budget (D5 / SC-BOARD-100).
+  const firstKey = orderedNew[0]!;
+  if (
+    !catapultTrainingHoldItems.value &&
+    isOwnCatapultReveal(firstKey, pk) &&
+    !gameOnboarding.isBundleDone('catapult')
+  ) {
+    beginTrainingPause();
+    holdCatapultForTraining(newItems);
+    return;
+  }
+
+  for (const item of newItems) {
+    catapultQueue.push(item);
   }
 
   // Hold at landFrom (or catapult cell) so sync dest does not flash (SC-BOARD-25/28).
@@ -3178,6 +3314,383 @@ watch(
   },
 );
 
+// —— Game training Driver (design D2/D3/D5/D6 / SC-GAMEON-02…15) ——
+
+function captureFrozenTurnRing() {
+  if (game.turnUntil > 0 && game.turnBudgetSeconds > 0) {
+    frozenTurnRingSeconds.value = turnRemainingSeconds(
+      game.turnUntil,
+      game.turnBudgetSeconds,
+      Date.now(),
+    );
+    return;
+  }
+  if (game.turnBudgetSeconds > 0) {
+    frozenTurnRingSeconds.value = game.turnBudgetSeconds;
+    return;
+  }
+  frozenTurnRingSeconds.value = null;
+}
+
+function beginTrainingPause() {
+  if (!game.trainingPauseActive) {
+    captureFrozenTurnRing();
+  }
+  game.sendTrainingPause(true);
+}
+
+function endTrainingPause() {
+  // Always attempt clear while the room is live — soft-drop `_resetRoomState`
+  // can clear the local flag while the server still owns the pause (SC-GAMEON-15).
+  if (game.room) {
+    game.sendTrainingPause(false);
+  }
+  frozenTurnRingSeconds.value = null;
+}
+
+/** Keep pause while catapult hold still needs the trap pipeline frozen. */
+function maybeEndTrainingPause(endingBundle: GameOnboardingBundleId | null) {
+  const catapultHeld =
+    catapultTrainingHoldItems.value != null && !gameOnboarding.isBundleDone('catapult');
+  if (catapultHeld && endingBundle !== 'catapult') {
+    return;
+  }
+  endTrainingPause();
+}
+
+function queueGameBundle(bundleId: GameOnboardingBundleId) {
+  if (gameOnboarding.isBundleDone(bundleId) || !canOfferGameTraining()) {
+    return;
+  }
+  if (driveBundleId.value === bundleId) {
+    return;
+  }
+  if (!pendingGameBundles.value.includes(bundleId)) {
+    pendingGameBundles.value = [...pendingGameBundles.value, bundleId];
+  }
+  void pumpPendingGameBundles();
+}
+
+async function pumpPendingGameBundles() {
+  if (gameHintStartLocked || driveBundleId.value != null) {
+    return;
+  }
+  while (pendingGameBundles.value.length > 0) {
+    const next = pendingGameBundles.value[0]!;
+    pendingGameBundles.value = pendingGameBundles.value.slice(1);
+    if (gameOnboarding.isBundleDone(next)) {
+      continue;
+    }
+    await startGameBundle(next);
+    break;
+  }
+}
+
+function buildGameDriverStep(
+  step: GameOnboardingStepDef,
+  index: number,
+  segment: readonly GameOnboardingStepDef[],
+  bundleId: GameOnboardingBundleId,
+) {
+  const isLast = index === segment.length - 1;
+  return {
+    scope: 'game' as const,
+    index,
+    target: () => document.querySelector(step.target),
+    disableActiveInteraction: true as const,
+    onHighlighted: () => {
+      gameOnboarding.setActiveBundleId(bundleId);
+    },
+    popover: {
+      description: t(step.copyKey),
+      doneBtnText: t('lobby.onboarding.done'),
+      nextBtnText: t('lobby.onboarding.next'),
+      prevBtnText: t('lobby.onboarding.prev'),
+      // Back disabled on first step (SC-GAMEON-12).
+      disableButtons: index === 0 ? (['previous'] as const) : undefined,
+      onNextClick: (_el: Element | undefined, _step: DriveStep, opts: HookOpts) => {
+        if (!isLast) {
+          opts.driver.moveNext();
+          return;
+        }
+        completeBundleAndDestroy(bundleId, opts.driver);
+      },
+      onPrevClick: (_el: Element | undefined, _step: DriveStep, opts: HookOpts) => {
+        opts.driver.movePrevious();
+      },
+      // Mid-dismiss ≠ mark (design D2 / SC-GAMEON-13 inverse).
+      onCloseClick: (_el: Element | undefined, _step: DriveStep, opts: HookOpts) => {
+        abortBundleTour(opts.driver);
+      },
+      onDoneClick: (_el: Element | undefined, _step: DriveStep, opts: HookOpts) => {
+        completeBundleAndDestroy(bundleId, opts.driver);
+      },
+    },
+  };
+}
+
+const activeDriverSteps = computed(() => {
+  const bundleId = driveBundleId.value;
+  if (!bundleId) {
+    return [];
+  }
+  return driveSegmentSteps.value.map((step, index) =>
+    buildGameDriverStep(step, index, driveSegmentSteps.value, bundleId),
+  );
+});
+
+function completeBundleAndDestroy(bundleId: GameOnboardingBundleId, driverInstance: Driver) {
+  gameOnboarding.markBundleDone(bundleId);
+  gameOnboarding.clearActiveBundleId();
+  driveSegmentSteps.value = [];
+  driveBundleId.value = null;
+  const heldCatapult = bundleId === 'catapult';
+  maybeEndTrainingPause(bundleId);
+  try {
+    driverInstance.destroy();
+  } catch {
+    // mock / plugin edge
+  }
+  setActiveDriverScope(null);
+  if (heldCatapult) {
+    releaseCatapultTrainingHold();
+  }
+  void pumpPendingGameBundles();
+}
+
+function abortBundleTour(driverInstance?: Driver) {
+  const ending = driveBundleId.value;
+  const heldCatapult = ending === 'catapult';
+  gameOnboarding.clearActiveBundleId();
+  driveSegmentSteps.value = [];
+  driveBundleId.value = null;
+  maybeEndTrainingPause(ending);
+  try {
+    if (driverInstance) {
+      driverInstance.destroy();
+    } else {
+      driver.clear('game');
+    }
+  } catch {
+    // mock / plugin edge
+  }
+  setActiveDriverScope(null);
+  // Abort mid-catapult: still release so presentation can resume after pause end.
+  if (heldCatapult) {
+    releaseCatapultTrainingHold();
+  }
+  void pumpPendingGameBundles();
+}
+
+function canOfferGameTraining(): boolean {
+  return Boolean(mySeat.value) && !mySeat.value?.isBot && game.phase === 'playing';
+}
+
+async function startGameBundle(bundleId: GameOnboardingBundleId) {
+  if (
+    gameHintStartLocked ||
+    driveBundleId.value != null ||
+    gameOnboarding.isBundleDone(bundleId) ||
+    !canOfferGameTraining()
+  ) {
+    return;
+  }
+  gameHintStartLocked = true;
+  const steps = stepsForBundle(bundleId, { maxSeats: Number(game.maxSeats) || 1 });
+  if (steps.length === 0) {
+    gameHintStartLocked = false;
+    return;
+  }
+  // Pause ASAP before paint waits (trap budgets — design D3/D5 / SC-GAMEON-15).
+  beginTrainingPause();
+  gameOnboarding.setActiveBundleId(bundleId);
+  driveBundleId.value = bundleId;
+  driveSegmentSteps.value = steps;
+  driveSegmentKey.value += 1;
+  gameHintStartLocked = false;
+
+  await nextTick();
+  await new Promise<void>((resolve) => {
+    requestAnimationFrame(() => resolve());
+  });
+  if (driveBundleId.value !== bundleId) {
+    return;
+  }
+  setActiveDriverScope('game');
+  driver.refresh('game');
+  driver.start('game');
+}
+
+function releaseCatapultTrainingHold() {
+  const items = catapultTrainingHoldItems.value;
+  catapultTrainingHoldItems.value = null;
+  catapultTrainingHoldKey.value = null;
+  // Clear static overlay; normal queue will re-present.
+  catapultOverlays.value = [];
+  refreshCatapultPresentationBusy();
+  if (!items || items.length === 0) {
+    return;
+  }
+  for (const item of items) {
+    catapultQueue.push(item);
+  }
+  const head = catapultQueue[0];
+  if (head?.pieceKey && !catapultPlaying) {
+    yieldMoveAnimToCatapult();
+    addSuppressTransition(head.pieceKey);
+    clearCatapultVisual(head.pieceKey);
+    const hold = head.landFrom ?? { row: head.row, col: head.col };
+    setCatapultPin(head.pieceKey, hold);
+  }
+  refreshCatapultPresentationBusy();
+  void pumpCatapultQueue();
+}
+
+/** Own piece key for a board cell, if any. */
+function ownPieceKeyOnCell(row: number, col: number): string | null {
+  const seat = mySeat.value;
+  if (!seat || !game.sessionId) {
+    return null;
+  }
+  const piece = seat.pieces.find((p) => !p.finished && p.row === row && p.col === col);
+  return piece ? pieceKey(game.sessionId, piece.pieceId) : null;
+}
+
+function isOwnCatapultReveal(cellKeyStr: string, pieceKeyStr: string | null): boolean {
+  if (!game.sessionId || gameOnboarding.isBundleDone('catapult')) {
+    return false;
+  }
+  if (pieceKeyStr && pieceKeyStr.startsWith(`${game.sessionId}:`)) {
+    return true;
+  }
+  const cell = parseCellKey(cellKeyStr);
+  if (!cell) {
+    return false;
+  }
+  return ownPieceKeyOnCell(cell.row, cell.col) != null;
+}
+
+function holdCatapultForTraining(items: CatapultQueueItem[]) {
+  if (items.length === 0) {
+    return;
+  }
+  const first = items[0]!;
+  catapultTrainingHoldItems.value = items;
+  catapultTrainingHoldKey.value = first.key;
+  // Static intact catapult — no fade/fling yet (D5 / SC-BOARD-100 / SC-GAMEON-10).
+  catapultOverlays.value = [
+    {
+      key: first.key,
+      row: first.row,
+      col: first.col,
+      broken: false,
+      showBroken: false,
+      phase: 'intact',
+    },
+  ];
+  if (first.pieceKey) {
+    yieldMoveAnimToCatapult();
+    addSuppressTransition(first.pieceKey);
+    clearCatapultVisual(first.pieceKey);
+    const hold = first.landFrom ?? { row: first.row, col: first.col };
+    setCatapultPin(first.pieceKey, hold);
+  }
+  refreshCatapultPresentationBusy();
+  queueGameBundle('catapult');
+}
+
+// Intro after countdown → playing (SC-GAMEON-02).
+watch(
+  () => game.phase,
+  (phase, prev) => {
+    if (phase === 'playing' && prev === 'countdown') {
+      queueGameBundle('intro');
+    }
+  },
+);
+
+// Moves when legal cells appear (SC-GAMEON-03).
+watch(
+  () => legalTargets.value.length,
+  (n) => {
+    if (n > 0) {
+      queueGameBundle('moves');
+    }
+  },
+);
+
+// Task modal on own land (SC-GAMEON-04).
+watch(
+  () => Boolean(game.openPeek && isPeekOwner.value),
+  (open) => {
+    if (open) {
+      queueGameBundle('task');
+    }
+  },
+);
+
+// Answer after first card placed (SC-GAMEON-05).
+watch(
+  () => game.openPeek?.placements.length ?? 0,
+  (n) => {
+    if (n >= 1 && isPeekOwner.value) {
+      queueGameBundle('answer');
+    }
+  },
+);
+
+// Correct / wrong via header game-status flash (SC-GAMEON-06/07); timeout ≠ wrong.
+watch(
+  () => game.peekStatusFlash?.kind ?? null,
+  (kind) => {
+    if (kind === 'correct') {
+      queueGameBundle('correct');
+      return;
+    }
+    if (kind === 'wrong') {
+      queueGameBundle('wrong');
+    }
+  },
+);
+
+// Jail when own tourist trapped (SC-GAMEON-08) — pause ASAP on trap.
+watch(
+  () =>
+    (mySeat.value?.pieces ?? [])
+      .filter((p) => p.trapped && !p.finished)
+      .map((p) => p.pieceId)
+      .join(','),
+  (ids, prev) => {
+    if (!ids || ids === prev || gameOnboarding.isBundleDone('jail')) {
+      return;
+    }
+    // Pause ASAP even if another bundle is showing (design D3 trap budget).
+    beginTrainingPause();
+    queueGameBundle('jail');
+  },
+);
+
+// Rescue affordance (SC-GAMEON-09).
+watch(
+  () => rescueAffordances.value.length,
+  (n) => {
+    if (n > 0) {
+      queueGameBundle('rescue');
+    }
+  },
+);
+
+// Finish when own tourist reaches finish (SC-GAMEON-11).
+watch(
+  () => myFinishedStripPieceIds.value.join(','),
+  (ids, prev) => {
+    if (!ids || ids === prev) {
+      return;
+    }
+    queueGameBundle('finish');
+  },
+);
+
 onMounted(async () => {
   // Warm-decode static play art early (D9 / SC-BOARD-96); errors swallowed inside.
   const warming = preloadGameImages();
@@ -3193,13 +3706,23 @@ onMounted(async () => {
   await Promise.all([ensureTouristRoom(), warming]);
   await nextTick();
   pieceTransitionsReady.value = true;
+
+  // Remount mid-playing (reconnect): offer intro if still incomplete.
+  if (game.phase === 'playing') {
+    queueGameBundle('intro');
+  }
 });
 
 // Soft drop: SDK may give up and fire onLeave → Pinia room null while still on Game.
 // Retry localStorage reconnect within server grace (design D3).
+// After reattach with an open bundle / catapult hold, re-assert trainingPause
+// (local flag was cleared by onLeave → _resetRoomState; server may still be paused).
 watch(
   () => game.room,
   async (room, prev) => {
+    if (room && (driveBundleId.value != null || catapultTrainingHoldItems.value != null)) {
+      beginTrainingPause();
+    }
     if (room || !prev || game.consentedLeaving) {
       return;
     }
@@ -3210,6 +3733,22 @@ watch(
 
 onUnmounted(() => {
   document.removeEventListener('click', closeSayPicker);
+  // End training pause + abort Driver without marking (SC-GAMEON-15 / design D3).
+  if (driveBundleId.value != null || game.trainingPauseActive || catapultTrainingHoldItems.value) {
+    gameOnboarding.clearActiveBundleId();
+    driveSegmentSteps.value = [];
+    driveBundleId.value = null;
+    pendingGameBundles.value = [];
+    catapultTrainingHoldItems.value = null;
+    catapultTrainingHoldKey.value = null;
+    endTrainingPause();
+    try {
+      driver.clear('game');
+    } catch {
+      // mock / plugin edge
+    }
+    setActiveDriverScope(null);
+  }
   if (graceTick !== undefined) {
     clearInterval(graceTick);
     graceTick = undefined;

@@ -9,6 +9,11 @@ import { nextTick } from 'vue';
 import enUS from '@/i18n/en-US';
 import LobbyPage from '@/pages/LobbyPage.vue';
 import {
+  GAME_ONBOARDING_BUNDLE_IDS,
+  GAME_ONBOARDING_STORAGE_KEY,
+  useGameOnboardingStore,
+} from '@/stores/gameOnboarding';
+import {
   LOBBY_ONBOARDING_HINT_IDS,
   LOBBY_ONBOARDING_STORAGE_KEY,
   useLobbyOnboardingStore,
@@ -196,6 +201,22 @@ describe('Lobby onboarding UI (SC-ONBOARD-01…08, 10…12)', () => {
     });
   });
 
+  it('SC-ONBOARD-22: already know marks game catalog done', async () => {
+    wrapper = getWrapper();
+    await flushPromises();
+    expect(useGameOnboardingStore().isFullyComplete).toBe(false);
+
+    await wrapper.find('[data-test-id="lobby-onboarding-already-know"]').trigger('click');
+    await flushPromises();
+
+    expect(useLobbyOnboardingStore().lobbyCompleted).toBe(true);
+    expect(useGameOnboardingStore().isFullyComplete).toBe(true);
+    expect(useGameOnboardingStore().doneBundles).toEqual([...GAME_ONBOARDING_BUNDLE_IDS]);
+    expect(JSON.parse(localStorage.getItem(GAME_ONBOARDING_STORAGE_KEY)!)).toEqual({
+      doneBundles: [...GAME_ONBOARDING_BUNDLE_IDS],
+    });
+  });
+
   it('SC-ONBOARD-04: tour dismiss marks current hint done, not full complete', async () => {
     wrapper = getWrapper();
     await flushPromises();
@@ -233,6 +254,10 @@ describe('Lobby onboarding UI (SC-ONBOARD-01…08, 10…12)', () => {
 
   it('SC-ONBOARD-06: repeat resets and reopens welcome', async () => {
     localStorage.setItem(LOBBY_ONBOARDING_STORAGE_KEY, JSON.stringify({ completed: true }));
+    localStorage.setItem(
+      GAME_ONBOARDING_STORAGE_KEY,
+      JSON.stringify({ doneBundles: [...GAME_ONBOARDING_BUNDLE_IDS] }),
+    );
     const { createPinia, setActivePinia } = await import('pinia');
     setActivePinia(createPinia());
 
@@ -251,6 +276,62 @@ describe('Lobby onboarding UI (SC-ONBOARD-01…08, 10…12)', () => {
     expect(wrapper.find('[data-test-id="lobby-onboarding-already-know"]').exists()).toBe(true);
   });
 
+  it('SC-ONBOARD-23: Complete finishes lobby and game catalogs', async () => {
+    wrapper = getWrapper();
+    await flushPromises();
+
+    expect(wrapper.find('[data-test-id="lobby-onboarding-complete"]').exists()).toBe(true);
+    await wrapper.find('[data-test-id="lobby-onboarding-complete"]').trigger('click');
+    await flushPromises();
+
+    expect(useLobbyOnboardingStore().lobbyCompleted).toBe(true);
+    expect(useGameOnboardingStore().isFullyComplete).toBe(true);
+    expect(useDriver().start).not.toHaveBeenCalled();
+    expect(JSON.parse(localStorage.getItem(LOBBY_ONBOARDING_STORAGE_KEY)!)).toEqual({
+      doneHints: [...LOBBY_ONBOARDING_HINT_IDS],
+    });
+    expect(JSON.parse(localStorage.getItem(GAME_ONBOARDING_STORAGE_KEY)!)).toEqual({
+      doneBundles: [...GAME_ONBOARDING_BUNDLE_IDS],
+    });
+  });
+
+  it('SC-ONBOARD-24: Complete replaces Repeat while game training incomplete', async () => {
+    wrapper = getWrapper();
+    await flushPromises();
+
+    expect(wrapper.find('[data-test-id="lobby-onboarding-complete"]').exists()).toBe(true);
+    expect(wrapper.find('[data-test-id="lobby-onboarding-complete"]').text()).toContain(
+      'lobby.onboarding.complete',
+    );
+    expect(wrapper.find('[data-test-id="lobby-onboarding-repeat"]').exists()).toBe(false);
+  });
+
+  it('SC-ONBOARD-25: Repeat clears lobby and game progress', async () => {
+    localStorage.setItem(
+      LOBBY_ONBOARDING_STORAGE_KEY,
+      JSON.stringify({ doneHints: [...LOBBY_ONBOARDING_HINT_IDS] }),
+    );
+    localStorage.setItem(
+      GAME_ONBOARDING_STORAGE_KEY,
+      JSON.stringify({ doneBundles: [...GAME_ONBOARDING_BUNDLE_IDS] }),
+    );
+    const { createPinia, setActivePinia } = await import('pinia');
+    setActivePinia(createPinia());
+
+    wrapper = getWrapper();
+    await flushPromises();
+
+    expect(wrapper.find('[data-test-id="lobby-onboarding-repeat"]').exists()).toBe(true);
+    await wrapper.find('[data-test-id="lobby-onboarding-repeat"]').trigger('click');
+    await flushPromises();
+
+    expect(useLobbyOnboardingStore().doneHints).toEqual([]);
+    expect(useGameOnboardingStore().doneBundles).toEqual([]);
+    expect(localStorage.getItem(LOBBY_ONBOARDING_STORAGE_KEY)).toBeNull();
+    expect(localStorage.getItem(GAME_ONBOARDING_STORAGE_KEY)).toBeNull();
+    expect(wrapper.find('[data-test-id="lobby-onboarding-welcome"]').exists()).toBe(true);
+  });
+
   it('SC-ONBOARD-07: lobby-available-games host present when list is empty', async () => {
     gameState.rooms = [];
     gameState.listing = false;
@@ -262,10 +343,11 @@ describe('Lobby onboarding UI (SC-ONBOARD-01…08, 10…12)', () => {
     expect(host.text()).toContain('Пока нет открытых комнат');
   });
 
-  it('repeat control is always visible next to greeting when incomplete', async () => {
+  it('Complete control is visible next to greeting while game training incomplete', async () => {
     wrapper = getWrapper();
     await flushPromises();
-    expect(wrapper.find('[data-test-id="lobby-onboarding-repeat"]').exists()).toBe(true);
+    expect(wrapper.find('[data-test-id="lobby-onboarding-complete"]').exists()).toBe(true);
+    expect(wrapper.find('[data-test-id="lobby-onboarding-repeat"]').exists()).toBe(false);
   });
 
   it('SC-ONBOARD-04: leave Lobby mid-tour does not mark complete on unmount', async () => {

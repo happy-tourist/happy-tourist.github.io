@@ -5,6 +5,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import GamePage from '@/pages/GamePage.vue';
 import { touristLayoutGrid } from '@/lib/boardGeometry';
 import { useGameStore, type GameSeat } from '@/stores/game';
+import { useGameOnboardingStore } from '@/stores/gameOnboarding';
 import enUS from '@/i18n/en-US';
 
 const routerPush = vi.fn().mockResolvedValue(undefined);
@@ -41,6 +42,7 @@ function baseSeat(
 }
 
 function seedAiRoom() {
+  useGameOnboardingStore().markAllDone();
   const game = useGameStore();
   const human = baseSeat({
     sessionId: 'human',
@@ -50,7 +52,7 @@ function seedAiRoom() {
   const botA = baseSeat({ sessionId: 'bot-a', touristId: 2, isBot: true });
   const botB = baseSeat({ sessionId: 'bot-b', touristId: 3, isBot: true });
   game.$patch({
-    room: { roomId: 'r1' } as never,
+    room: { roomId: 'r1', send: vi.fn() } as never,
     roomId: 'r1',
     sessionId: 'human',
     phase: 'playing',

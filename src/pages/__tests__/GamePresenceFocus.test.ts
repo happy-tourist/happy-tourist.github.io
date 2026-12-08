@@ -9,6 +9,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 import GamePage from '@/pages/GamePage.vue';
 import { touristLayoutGrid } from '@/lib/boardGeometry';
 import { useGameStore, type GameSeat } from '@/stores/game';
+import { useGameOnboardingStore } from '@/stores/gameOnboarding';
 import enUS from '@/i18n/en-US';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
@@ -57,6 +58,7 @@ function seedPlaying(opts: {
   turnUntil?: number;
   maxSeats?: number;
 }) {
+  useGameOnboardingStore().markAllDone();
   const game = useGameStore();
   const seat = {
     ...baseSeat(opts.pieces),
@@ -77,7 +79,7 @@ function seedPlaying(opts: {
     },
   ];
   game.$patch({
-    room: { roomId: 'r1' } as never,
+    room: { roomId: 'r1', send: vi.fn() } as never,
     roomId: 'r1',
     sessionId: opts.sessionId ?? 's1',
     phase: 'playing',
@@ -607,9 +609,10 @@ describe('GamePage focus @3 + knowledge HUD (SC-PRESENCE-30…33/37/50…56)', (
   });
 
   it('SC-PRESENCE-71: spectator sees board TL carried for other seat pieces', async () => {
+    useGameOnboardingStore().markAllDone();
     const game = useGameStore();
     game.$patch({
-      room: { roomId: 'r1' } as never,
+      room: { roomId: 'r1', send: vi.fn() } as never,
       roomId: 'r1',
       sessionId: 'spectator',
       phase: 'playing',

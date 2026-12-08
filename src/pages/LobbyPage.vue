@@ -6,6 +6,17 @@
       <div class="row items-center q-gutter-sm flex-wrap">
         <div class="text-subtitle2 text-muted">Привет, {{ auth.displayName }}</div>
         <q-btn
+          v-if="!gameOnboarding.isFullyComplete"
+          flat
+          dense
+          no-caps
+          color="primary"
+          data-test-id="lobby-onboarding-complete"
+          :label="$t('lobby.onboarding.complete')"
+          @click="onCompleteTraining"
+        />
+        <q-btn
+          v-else
           flat
           dense
           no-caps
@@ -121,6 +132,24 @@
             data-test-id="lobby-onboarding-explain"
             :label="$t('lobby.onboarding.explain')"
             @click="onExplainRules"
+          />
+        </q-card-actions>
+      </q-card>
+    </q-dialog>
+
+    <!-- People create/join gate while game training incomplete (SC-LOBBY-60…63 / D4). -->
+    <q-dialog v-model="peopleOnlyOpen" persistent data-test-id="lobby-training-people-only">
+      <q-card style="min-width: 280px; max-width: 420px; width: 92vw">
+        <q-card-section>
+          <div>{{ $t('lobby.onboarding.trainingPeopleOnlyBody') }}</div>
+        </q-card-section>
+        <q-card-actions align="right">
+          <q-btn
+            color="primary"
+            no-caps
+            data-test-id="lobby-training-people-only-ok"
+            :label="$t('lobby.onboarding.trainingPeopleOnlyOk')"
+            @click="peopleOnlyOpen = false"
           />
         </q-card-actions>
       </q-card>
@@ -380,11 +409,13 @@ import { useI18n } from 'vue-i18n';
 import { useRouter } from 'vue-router';
 import type { RoomAvailable } from '@colyseus/sdk';
 
+import { setActiveDriverScope } from '@/lib/activeDriverScope';
 import LobbyRoomCardTile from '@/components/LobbyRoomCardTile.vue';
 import MapGridPreview from '@/components/MapGridPreview.vue';
 import { useAuthStore } from '@/stores/auth';
 import { useContentStore, contentErrorI18nKey, type TaskSet } from '@/stores/content';
 import { useGameStore, type GameRoomMeta, type OpponentMode } from '@/stores/game';
+import { useGameOnboardingStore } from '@/stores/gameOnboarding';
 import {
   LOBBY_ONBOARDING_HINT_IDS,
   useLobbyOnboardingStore,
@@ -432,12 +463,15 @@ const game = useGameStore();
 const content = useContentStore();
 const maps = useMapsStore();
 const onboarding = useLobbyOnboardingStore();
+const gameOnboarding = useGameOnboardingStore();
 const driver = useDriver();
 const router = useRouter();
 const { t } = useI18n();
 
 /** Persistent welcome fork — only Explain / Already know (SC-ONBOARD-01). */
 const welcomeOpen = ref(false);
+/** People create/join blocked while game training incomplete (SC-LOBBY-60…61). */
+const peopleOnlyOpen = ref(false);
 
 /** Remaining catalog ids registered in the current multi-step drive(). */
 const driveSegmentIds = ref<LobbyOnboardingHintId[]>([]);
@@ -608,6 +642,8 @@ async function startSegment(ids: readonly LobbyOnboardingHintId[]) {
   if (driveSegmentIds.value[0] !== first || onboarding.activeHintId !== first) {
     return;
   }
+  // Session scope for dual onDestroyed routing (design D2).
+  setActiveDriverScope('lobby');
   driver.refresh('lobby');
   driver.start('lobby');
 }
@@ -626,6 +662,7 @@ function abortActiveTour() {
   } catch {
     // mock / plugin edge
   }
+  setActiveDriverScope(null);
   if (!hadActive) {
     abortingTour.value = false;
   }
@@ -982,12 +1019,31 @@ function onAlreadyKnow() {
   welcomeOpen.value = false;
   abortActiveTour();
   onboarding.markCompleted();
+  gameOnboarding.markAllDone();
+}
+
+/** Complete training — finish lobby + game catalogs without tours (SC-ONBOARD-23). */
+function onCompleteTraining() {
+  abortActiveTour();
+  onboarding.markCompleted();
+  gameOnboarding.markAllDone();
+  welcomeOpen.value = false;
 }
 
 function onRepeatOnboarding() {
   abortActiveTour();
   onboarding.reset();
+  gameOnboarding.clear();
   welcomeOpen.value = true;
+}
+
+/** Effective people multi create while game training incomplete (SC-LOBBY-60). */
+function isPeopleCreateBlocked(): boolean {
+  return (
+    !gameOnboarding.isFullyComplete &&
+    createOpponentMode.value === 'people' &&
+    createMaxSeats.value >= 2
+  );
 }
 
 function resetCreateForm() {
@@ -1088,6 +1144,11 @@ async function onConfirmCreate() {
   if (!canConfirmCreate.value || !createMapId.value || !createPackId.value) {
     return;
   }
+  // SC-LOBBY-60: people multi blocked while game training incomplete (solo/AI OK).
+  if (isPeopleCreateBlocked()) {
+    peopleOnlyOpen.value = true;
+    return;
+  }
   creating.value = true;
   try {
     const room = await game.createGame({
@@ -1110,6 +1171,11 @@ async function onConfirmCreate() {
 async function onJoin(roomId: string) {
   // SC-LOBBY-19: busy-lock — ignore re-entrant join while connecting.
   if (joining.value) {
+    return;
+  }
+  // SC-LOBBY-61: listed rooms are people; block join while game training incomplete.
+  if (!gameOnboarding.isFullyComplete) {
+    peopleOnlyOpen.value = true;
     return;
   }
   joining.value = true;
