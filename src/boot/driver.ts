@@ -5,8 +5,29 @@ import 'driver.js/dist/driver.css';
 import { useLobbyOnboardingStore } from '@/stores/lobbyOnboarding';
 
 export default defineBoot(({ app }) => {
+  // i18n boots before driver (quasar.config.ts) — RU chrome via catalog (SC-ONBOARD-11 / D8).
+  // Static RU fallbacks if $t missing / returns the raw key (design D8).
+  const chromeFallback = {
+    next: 'Далее',
+    prev: 'Назад',
+    done: 'Готово',
+  } as const;
+
+  const tChrome = (key: string, fallback: string) => {
+    try {
+      const raw = app.config.globalProperties.$t?.(key);
+      const value = typeof raw === 'string' ? raw : '';
+      return value && value !== key ? value : fallback;
+    } catch {
+      return fallback;
+    }
+  };
+
   app.use(Vue3DriverPlugin, {
     defaultScope: 'lobby',
+    nextBtnText: tChrome('lobby.onboarding.next', chromeFallback.next),
+    prevBtnText: tChrome('lobby.onboarding.prev', chromeFallback.prev),
+    doneBtnText: tChrome('lobby.onboarding.done', chromeFallback.done),
     // Any tour close/finish → device completed (SC-ONBOARD-04 / design D3).
     onDestroyed: () => {
       useLobbyOnboardingStore().onTourDestroyed();

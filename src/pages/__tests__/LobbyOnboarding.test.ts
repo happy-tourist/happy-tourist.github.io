@@ -1,10 +1,19 @@
+import { readFileSync } from 'node:fs';
+import path from 'node:path';
+
 import { flushPromises, mount } from '@vue/test-utils';
 import { useDriver } from '@gfmois/vue3-driver';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { nextTick } from 'vue';
 
+import enUS from '@/i18n/en-US';
 import LobbyPage from '@/pages/LobbyPage.vue';
 import { LOBBY_ONBOARDING_STORAGE_KEY, useLobbyOnboardingStore } from '@/stores/lobbyOnboarding';
+
+const driverBootSrc = readFileSync(path.resolve(__dirname, '../../boot/driver.ts'), 'utf8');
+const quasarCfgSrc = readFileSync(path.resolve(__dirname, '../../../quasar.config.ts'), 'utf8');
+const appScssSrc = readFileSync(path.resolve(__dirname, '../../css/app.scss'), 'utf8');
+const lobbyPageSrc = readFileSync(path.resolve(__dirname, '../LobbyPage.vue'), 'utf8');
 
 const { authState, gameState, mapsState, contentState } = vi.hoisted(() => {
   const authState = {
@@ -106,7 +115,7 @@ async function waitForTourStart() {
   });
 }
 
-describe('Lobby onboarding UI (SC-ONBOARD-01…08)', () => {
+describe('Lobby onboarding UI (SC-ONBOARD-01…08, 10…12)', () => {
   let wrapper: ReturnType<typeof mount> | null = null;
 
   beforeEach(() => {
@@ -262,5 +271,49 @@ describe('Lobby onboarding UI (SC-ONBOARD-01…08)', () => {
     await flushPromises();
 
     expect(useLobbyOnboardingStore().lobbyCompleted).toBe(true);
+  });
+
+  it('SC-ONBOARD-10: welcome body includes journey sentence', async () => {
+    // setup.ts stubs $t → key; assert catalog copy + LobbyPage wiring (no live i18n).
+    expect(enUS.lobby.onboarding.welcomeBody).toContain(
+      'В нашем путешествии ты узнаешь много нового!',
+    );
+    expect(enUS.lobby.onboarding.welcomeBody).toContain('как начать партию в лобби');
+    expect(lobbyPageSrc).toMatch(/\$t\(['"]lobby\.onboarding\.welcomeBody['"]\)/);
+
+    wrapper = getWrapper();
+    await flushPromises();
+    expect(wrapper.find('[data-test-id="lobby-onboarding-welcome"]').exists()).toBe(true);
+  });
+
+  it('SC-ONBOARD-11: Driver chrome uses RU Далее / Назад / Готово', () => {
+    expect(enUS.lobby.onboarding.next).toBe('Далее');
+    expect(enUS.lobby.onboarding.prev).toBe('Назад');
+    expect(enUS.lobby.onboarding.done).toBe('Готово');
+    expect(driverBootSrc).toMatch(
+      /nextBtnText:\s*tChrome\(['"]lobby\.onboarding\.next['"],\s*chromeFallback\.next\)/,
+    );
+    expect(driverBootSrc).toMatch(
+      /prevBtnText:\s*tChrome\(['"]lobby\.onboarding\.prev['"],\s*chromeFallback\.prev\)/,
+    );
+    expect(driverBootSrc).toMatch(
+      /doneBtnText:\s*tChrome\(['"]lobby\.onboarding\.done['"],\s*chromeFallback\.done\)/,
+    );
+    expect(driverBootSrc).toMatch(/next:\s*['"]Далее['"]/);
+    expect(driverBootSrc).toMatch(/prev:\s*['"]Назад['"]/);
+    expect(driverBootSrc).toMatch(/done:\s*['"]Готово['"]/);
+    // Boot order: i18n before driver so $t is available at plugin install.
+    expect(quasarCfgSrc).toMatch(/boot:\s*\[[^\]]*['"]i18n['"][^\]]*['"]driver['"]/);
+  });
+
+  it('SC-ONBOARD-12: dark theme Driver popover overrides under body.body--dark', () => {
+    expect(appScssSrc).toMatch(/body\.body--dark\s+\.driver-popover\s*\{/);
+    expect(appScssSrc).toMatch(/body\.body--dark\s+\.driver-popover-title\s*\{/);
+    expect(appScssSrc).toMatch(/body\.body--dark\s+\.driver-popover-description\s*\{/);
+    expect(appScssSrc).toMatch(/body\.body--dark\s+\.driver-popover-footer-btn\s*\{/);
+    expect(appScssSrc).toMatch(/body\.body--dark\s+\.driver-popover-close-btn\s*\{/);
+    expect(appScssSrc).toMatch(/body\.body--dark\s+\.driver-popover-arrow\s*\{/);
+    // Light stays stock — no bare light-only `.driver-popover {` brand override.
+    expect(appScssSrc).not.toMatch(/(?:^|\n)\.driver-popover\s*\{/m);
   });
 });

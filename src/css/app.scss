@@ -496,3 +496,71 @@ button.peek-diff-dot:disabled {
   top: 50%;
   transform: translateY(-50%);
 }
+
+/* Lobby Driver.js tour popover — Quasar Dark overrides (SC-ONBOARD-12 / D7).
+ * Light keeps stock driver.css (#fff / #2d2d2d). */
+body.body--dark .driver-popover {
+  background-color: #2a2a2a;
+  color: rgba(255, 255, 255, 0.87);
+  box-shadow: 0 1px 10px rgba(0, 0, 0, 0.55);
+}
+
+body.body--dark .driver-popover-title {
+  color: rgba(255, 255, 255, 0.95);
+}
+
+body.body--dark .driver-popover-description {
+  color: rgba(255, 255, 255, 0.78);
+}
+
+body.body--dark .driver-popover-progress-text {
+  color: rgba(255, 255, 255, 0.55);
+}
+
+body.body--dark .driver-popover-close-btn {
+  color: rgba(255, 255, 255, 0.45);
+}
+
+body.body--dark .driver-popover-close-btn:hover,
+body.body--dark .driver-popover-close-btn:focus-visible {
+  color: rgba(255, 255, 255, 0.87);
+}
+
+body.body--dark .driver-popover-footer-btn {
+  color: rgba(255, 255, 255, 0.87);
+  background-color: #333;
+  border-color: #555;
+}
+
+body.body--dark .driver-popover-footer-btn:hover,
+body.body--dark .driver-popover-footer-btn:focus-visible {
+  background-color: #3d3d3d;
+}
+
+body.body--dark .driver-popover-arrow {
+  border-color: #2a2a2a;
+}
+
+body.body--dark .driver-popover-arrow-side-left {
+  border-top-color: transparent;
+  border-bottom-color: transparent;
+  border-right-color: transparent;
+}
+
+body.body--dark .driver-popover-arrow-side-right {
+  border-top-color: transparent;
+  border-bottom-color: transparent;
+  border-left-color: transparent;
+}
+
+body.body--dark .driver-popover-arrow-side-top {
+  border-bottom-color: transparent;
+  border-left-color: transparent;
+  border-right-color: transparent;
+}
+
+body.body--dark .driver-popover-arrow-side-bottom {
+  border-top-color: transparent;
+  border-left-color: transparent;
+  border-right-color: transparent;
+}

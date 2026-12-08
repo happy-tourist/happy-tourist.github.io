@@ -45,4 +45,24 @@ describe('lobbyOnboarding store (SC-ONBOARD-05/09)', () => {
     const store = useLobbyOnboardingStore();
     expect(store.lobbyCompleted).toBe(true);
   });
+
+  it('reads legacy localStorage "1" / "0" as completed flag', () => {
+    localStorage.setItem(LOBBY_ONBOARDING_STORAGE_KEY, '1');
+    setActivePinia(createPinia());
+    expect(useLobbyOnboardingStore().lobbyCompleted).toBe(true);
+
+    localStorage.setItem(LOBBY_ONBOARDING_STORAGE_KEY, '0');
+    setActivePinia(createPinia());
+    expect(useLobbyOnboardingStore().lobbyCompleted).toBe(false);
+  });
+
+  it('onTourDestroyed marks complete only after tourStarted', () => {
+    const store = useLobbyOnboardingStore();
+    store.onTourDestroyed();
+    expect(store.lobbyCompleted).toBe(false);
+
+    store.markTourStarted();
+    store.onTourDestroyed();
+    expect(store.lobbyCompleted).toBe(true);
+  });
 });
