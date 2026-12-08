@@ -3,6 +3,7 @@ import { Vue3DriverPlugin } from '@gfmois/vue3-driver';
 import 'driver.js/dist/driver.css';
 
 import { getActiveDriverScope, setActiveDriverScope } from '@/lib/activeDriverScope';
+import { runGameTourDestroyCleanup } from '@/lib/gameOnboardingTourBridge';
 import { useGameOnboardingStore } from '@/stores/gameOnboarding';
 import { useLobbyOnboardingStore } from '@/stores/lobbyOnboarding';
 
@@ -36,7 +37,10 @@ export default defineBoot(({ app }) => {
       const scope = getActiveDriverScope();
       setActiveDriverScope(null);
       if (scope === 'game') {
+        // Mid-dismiss via overlay/Esc often skips popover onCloseClick — still
+        // clear store + GamePage pause/drive state (SC-GAMEON-15 / D2).
         useGameOnboardingStore().onTourDestroyed();
+        runGameTourDestroyCleanup();
         return;
       }
       if (scope === 'lobby') {

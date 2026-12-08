@@ -215,7 +215,6 @@
         class="tourist-board"
         :class="{ 'tourist-board--interactive': isInteractive }"
         :style="tileSkinCssVars()"
-        data-test-id="game-onboarding-legal-moves"
       >
         <div
           v-for="(tile, i) in boardTiles"
@@ -236,6 +235,14 @@
         >
           <span v-if="tile.difficulty" class="tile-difficulty">{{ tile.difficulty }}</span>
         </div>
+        <!-- Moves tour: Chebyshev ±1 around selected tourist (not whole board). -->
+        <div
+          v-if="legalMovesOnboardingStyle"
+          class="legal-moves-onboarding-highlight"
+          data-test-id="game-onboarding-legal-moves"
+          :style="legalMovesOnboardingStyle"
+          aria-hidden="true"
+        />
         <div
           v-for="piece in boardPieces"
           :key="`piece-${piece.sessionId}-${piece.pieceId}`"
@@ -254,15 +261,26 @@
           <img class="piece__img" :src="touristSrc(piece.touristId)" alt="" />
           <!-- Public yellow carried TL + lightbulb (SC-BOARD-95 / SC-PRESENCE-52/71). -->
           <span
-            v-if="(piece.knowledge ?? 0) > 0"
+            v-if="(piece.knowledge ?? 0) > 0 && !isCorrectKnowledgeOnboardingPiece(piece)"
             class="piece-badge piece-badge--knowledge"
             data-testid="piece-knowledge-badge"
-            :data-test-id="isOwnPiece(piece) ? 'game-onboarding-own-knowledge' : undefined"
           >
             <q-icon name="lightbulb" size="12px" aria-hidden="true" />
             {{ piece.knowledge }}
           </span>
         </div>
+        <!-- Correct-tour step 3: stable TL knowledge badge (not bare tourist / missing v-if). -->
+        <span
+          v-if="correctKnowledgeOnboarding"
+          class="piece-badge piece-badge--knowledge piece-badge--board-overlay knowledge-onboarding-highlight"
+          data-test-id="game-onboarding-own-knowledge"
+          data-testid="piece-knowledge-badge"
+          :style="correctKnowledgeOnboarding.style"
+          aria-hidden="true"
+        >
+          <q-icon name="lightbulb" size="12px" aria-hidden="true" />
+          {{ correctKnowledgeOnboarding.n }}
+        </span>
         <!-- Revealed holding grilles — drop/rise for all clients (SC-BOARD-17…19). -->
         <img
           v-for="grille in grilleOverlays"
@@ -392,13 +410,23 @@
                     <q-icon name="lightbulb" size="12px" aria-hidden="true" />
                     {{ stripPieceKnowledge(pieceId) }}
                   </span>
-                  <!-- Return over finished strip tourist — no confirm modal (SC-FINISH-13/16). -->
+                  <!-- Return over finished strip tourist — no confirm modal (SC-FINISH-13/16).
+                       Finish-tour step keeps a visible anchor even when canReturn is false. -->
                   <button
-                    v-if="canReturn(pieceId)"
+                    v-if="canReturn(pieceId) || showFinishReturnOnboarding(pieceId)"
                     type="button"
                     class="return-affordance"
-                    data-test-id="game-onboarding-return"
+                    :class="{
+                      'return-affordance--onboarding-only':
+                        !canReturn(pieceId) && showFinishReturnOnboarding(pieceId),
+                    }"
+                    :data-test-id="
+                      isFinishReturnOnboardingTarget(pieceId)
+                        ? 'game-onboarding-return'
+                        : undefined
+                    "
                     :aria-label="$t('game.returnAffordance')"
+                    :tabindex="canReturn(pieceId) ? 0 : -1"
                     @click.stop="onReturnAffordanceClick(pieceId)"
                   >
                     <img class="board-action-icon" :src="boardReturnIcon" alt="" />
@@ -594,6 +622,7 @@ import {
   type ActionableCandidate,
 } from '@/lib/focusActionable';
 import { stepsForBundle, type GameOnboardingStepDef } from '@/lib/gameOnboardingSteps';
+import { registerGameTourDestroyCleanup } from '@/lib/gameOnboardingTourBridge';
 import { preloadGameImages } from '@/lib/preloadGameImages';
 import { tileSkinCssVars } from '@/lib/tileSkins';
 import {
@@ -878,6 +907,9 @@ const router = useRouter();
 
 /** Local selection — only meaningful on own turn (D5). */
 const selectedPieceId = ref<string | null>(null);
+/** Last own peek piece — correct-tour knowledge highlight before schema sync. */
+const lastOwnPeekPieceId = ref<string | null>(null);
+const lastOwnPeekReward = ref(0);
 /** Finished strip return mode — pick a center-ring cell (SC-FINISH-13). */
 const returningPieceId = ref<string | null>(null);
 /**
@@ -1273,6 +1305,98 @@ const legalTargetKeys = computed(
   () => new Set(legalTargets.value.map((c) => cellKey(c.row, c.col))),
 );
 
+/**
+ * Driver spotlight for moves step 1: clamped 3×3 (±1 tile) around the selected
+ * tourist — legal-move region, not the whole `.tourist-board` (SC-GAMEON-03).
+ */
+const legalMovesOnboardingStyle = computed((): Record<string, string> | null => {
+  const keepForTour = gameOnboarding.activeBundleId === 'moves';
+  if (legalTargets.value.length === 0 && !keepForTour) {
+    return null;
+  }
+  if (!selectedPieceId.value || !mySeat.value) {
+    return null;
+  }
+  const piece = mySeat.value.pieces.find((p) => p.pieceId === selectedPieceId.value);
+  if (!piece) {
+    return null;
+  }
+  const r0 = Math.max(0, piece.row - 1);
+  const c0 = Math.max(0, piece.col - 1);
+  const r1 = Math.min(9, piece.row + 1);
+  const c1 = Math.min(9, piece.col + 1);
+  return {
+    '--prow': String(r0),
+    '--pcol': String(c0),
+    '--hl-rows': String(r1 - r0 + 1),
+    '--hl-cols': String(c1 - c0 + 1),
+  };
+});
+
+watch(
+  () => game.openPeek,
+  (peek) => {
+    if (!peek || !isPeekOwner.value) {
+      return;
+    }
+    lastOwnPeekPieceId.value = String(peek.pieceId);
+    const reward = Number(peek.reward);
+    lastOwnPeekReward.value =
+      Number.isFinite(reward) && reward > 0 ? Math.floor(reward) : 0;
+  },
+);
+
+function isCorrectKnowledgeOnboardingPiece(piece: BoardPiece): boolean {
+  const anchor = correctKnowledgeOnboarding.value;
+  return Boolean(
+    anchor && piece.sessionId === anchor.sessionId && piece.pieceId === anchor.pieceId,
+  );
+}
+
+/**
+ * Correct-tour knowledge step: board TL badge over the scoring tourist
+ * (stable even before schema knowledge sync — SC-GAMEON-06).
+ */
+const correctKnowledgeOnboarding = computed(
+  (): {
+    sessionId: string;
+    pieceId: string;
+    n: number;
+    style: Record<string, string>;
+  } | null => {
+    if (driveBundleId.value !== 'correct' && gameOnboarding.activeBundleId !== 'correct') {
+      return null;
+    }
+    const seat = mySeat.value;
+    if (!seat) {
+      return null;
+    }
+    const own = boardPieces.value.filter(
+      (p) => p.sessionId === seat.sessionId && !p.disappearing && !isFinishedPiece(p),
+    );
+    if (own.length === 0) {
+      return null;
+    }
+    const preferredId = lastOwnPeekPieceId.value;
+    const piece =
+      (preferredId ? own.find((p) => p.pieceId === preferredId) : undefined) ??
+      own.find((p) => (p.knowledge ?? 0) > 0) ??
+      own[0]!;
+    const fromSchema = piece.knowledge ?? 0;
+    const fromStore = game.knowledgePieces[piece.pieceId] ?? 0;
+    const n = Math.max(fromSchema, fromStore, lastOwnPeekReward.value, 1);
+    return {
+      sessionId: piece.sessionId,
+      pieceId: piece.pieceId,
+      n,
+      style: {
+        '--prow': String(piece.row),
+        '--pcol': String(piece.col),
+      },
+    };
+  },
+);
+
 /** Legal center-ring cells for return-from-finish (SC-MOVE-57/58 / SC-FINISH-13). */
 const legalReturnTargets = computed((): Cell[] => {
   if (!isInteractive.value || !returningPieceId.value || !mySeat.value) {
@@ -1543,6 +1667,31 @@ function canReturn(pieceId: string): boolean {
     return false;
   }
   return listLegalReturnCellsHint().length > 0;
+}
+
+/** Finish-tour: show return chrome on a finished strip slot even if not yet actionable. */
+function isFinishTourActive(): boolean {
+  return driveBundleId.value === 'finish' || gameOnboarding.activeBundleId === 'finish';
+}
+
+function showFinishReturnOnboarding(pieceId: string): boolean {
+  return isFinishTourActive() && isStripSlotFinished(pieceId);
+}
+
+/** Single Driver target — prefer actionable return, else first finished strip slot. */
+function isFinishReturnOnboardingTarget(pieceId: string): boolean {
+  if (!isFinishTourActive() && !canReturn(pieceId)) {
+    return false;
+  }
+  if (canReturn(pieceId)) {
+    const firstActionable = stripPieceIds.value.find((id) => canReturn(id));
+    return firstActionable === pieceId;
+  }
+  if (!showFinishReturnOnboarding(pieceId)) {
+    return false;
+  }
+  const firstFinished = stripPieceIds.value.find((id) => isStripSlotFinished(id));
+  return firstFinished === pieceId;
 }
 
 /** Legal one-step destinations for a specific free unfinished piece (hint only). */
@@ -3458,13 +3607,34 @@ function completeBundleAndDestroy(bundleId: GameOnboardingBundleId, driverInstan
   void pumpPendingGameBundles();
 }
 
-function abortBundleTour(driverInstance?: Driver) {
+/**
+ * Clear drive state + training pause without marking done.
+ * Used by popover Close and by Driver `onDestroyed` (overlay / Esc — no onCloseClick).
+ * Idempotent when already cleared (destroy after abort/complete).
+ */
+function cleanupAbortedGameTour() {
+  if (driveBundleId.value == null && !game.trainingPauseActive) {
+    // Catapult hold alone: still release if destroy raced after abort cleared id.
+    if (catapultTrainingHoldItems.value != null) {
+      releaseCatapultTrainingHold();
+    }
+    return;
+  }
   const ending = driveBundleId.value;
-  const heldCatapult = ending === 'catapult';
+  const heldCatapult = ending === 'catapult' || catapultTrainingHoldItems.value != null;
   gameOnboarding.clearActiveBundleId();
   driveSegmentSteps.value = [];
   driveBundleId.value = null;
   maybeEndTrainingPause(ending);
+  setActiveDriverScope(null);
+  if (heldCatapult) {
+    releaseCatapultTrainingHold();
+  }
+  void pumpPendingGameBundles();
+}
+
+function abortBundleTour(driverInstance?: Driver) {
+  cleanupAbortedGameTour();
   try {
     if (driverInstance) {
       driverInstance.destroy();
@@ -3474,12 +3644,6 @@ function abortBundleTour(driverInstance?: Driver) {
   } catch {
     // mock / plugin edge
   }
-  setActiveDriverScope(null);
-  // Abort mid-catapult: still release so presentation can resume after pause end.
-  if (heldCatapult) {
-    releaseCatapultTrainingHold();
-  }
-  void pumpPendingGameBundles();
 }
 
 function canOfferGameTraining(): boolean {
@@ -3692,6 +3856,11 @@ watch(
 );
 
 onMounted(async () => {
+  // Overlay / Esc destroy skips popover onCloseClick — still unfreeze (SC-GAMEON-15).
+  registerGameTourDestroyCleanup(() => {
+    cleanupAbortedGameTour();
+  });
+
   // Warm-decode static play art early (D9 / SC-BOARD-96); errors swallowed inside.
   const warming = preloadGameImages();
 
@@ -3732,6 +3901,7 @@ watch(
 );
 
 onUnmounted(() => {
+  registerGameTourDestroyCleanup(null);
   document.removeEventListener('click', closeSayPicker);
   // End training pause + abort Driver without marking (SC-GAMEON-15 / design D3).
   if (driveBundleId.value != null || game.trainingPauseActive || catapultTrainingHoldItems.value) {
@@ -4288,6 +4458,17 @@ body.body--dark .say-picker {
   cursor: pointer;
 }
 
+/* Transparent Driver anchor: ±1 tile around selected piece (moves legal step). */
+.legal-moves-onboarding-highlight {
+  position: absolute;
+  z-index: 1;
+  pointer-events: none;
+  left: calc(var(--pcol) * (var(--cell) + var(--gap)));
+  top: calc(var(--prow) * (var(--cell) + var(--gap)));
+  width: calc(var(--hl-cols) * var(--cell) + (var(--hl-cols) - 1) * var(--gap));
+  height: calc(var(--hl-rows) * var(--cell) + (var(--hl-rows) - 1) * var(--gap));
+}
+
 .tile-start {
   background-image: var(--tile-skin-start);
 }
@@ -4604,6 +4785,13 @@ body.body--dark .say-picker {
   right: auto;
 }
 
+/* Correct-tour knowledge: board TL over scoring tourist (SC-GAMEON-06). */
+.knowledge-onboarding-highlight.piece-badge--board-overlay {
+  left: calc(var(--pcol) * (var(--cell) + var(--gap)));
+  top: calc(var(--prow) * (var(--cell) + var(--gap)));
+  right: auto;
+}
+
 .piece-badge--knowledge {
   top: 0;
   bottom: auto;
@@ -4749,6 +4937,11 @@ body.body--dark .say-picker {
 .return-affordance:hover,
 .return-affordance:active {
   opacity: 0.85;
+}
+
+.return-affordance--onboarding-only {
+  pointer-events: none;
+  cursor: default;
 }
 
 .my-tourist-chrome-grille {

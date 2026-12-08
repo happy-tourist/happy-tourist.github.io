@@ -161,9 +161,11 @@ describe('GamePage game onboarding (SC-GAMEON-02…15 / SC-BOARD-100)', () => {
     expect(driverBootSrc).toMatch(/getActiveDriverScope/);
     expect(driverBootSrc).toMatch(/setActiveDriverScope\(null\)/);
     expect(driverBootSrc).toMatch(/useGameOnboardingStore\(\)\.onTourDestroyed/);
+    expect(driverBootSrc).toMatch(/runGameTourDestroyCleanup/);
     expect(driverBootSrc).toMatch(/useLobbyOnboardingStore\(\)\.onTourDestroyed/);
     expect(gamePageSrc).toMatch(/setActiveDriverScope\('game'\)/);
     expect(gamePageSrc).toMatch(/scope:\s*'game'/);
+    expect(gamePageSrc).toMatch(/registerGameTourDestroyCleanup/);
   });
 
   it('SC-GAMEON-02: intro starts after countdown→playing with pause', async () => {
@@ -197,6 +199,12 @@ describe('GamePage game onboarding (SC-GAMEON-02…15 / SC-BOARD-100)', () => {
 
     expect(useGameOnboardingStore().activeBundleId).toBe('moves');
     expect(roomSend).toHaveBeenCalledWith('trainingPause', { active: true });
+
+    // Legal-move spotlight is ±1 around tourist — not the whole board.
+    const legalHl = wrapper.find('[data-test-id="game-onboarding-legal-moves"]');
+    expect(legalHl.exists()).toBe(true);
+    expect(legalHl.classes()).toContain('legal-moves-onboarding-highlight');
+    expect(wrapper.find('.tourist-board').attributes('data-test-id')).toBeUndefined();
 
     // Simulate server parking turnUntil=0 during pause — ring stays frozen.
     game.turnUntil = 0;
@@ -289,9 +297,28 @@ describe('GamePage game onboarding (SC-GAMEON-02…15 / SC-BOARD-100)', () => {
     await nextTick();
     expect(useGameOnboardingStore().activeBundleId).not.toBe('wrong');
 
+    // Own peek before correct — knowledge step uses board TL badge, not bare tourist.
+    game.openPeek = {
+      sessionId: 's1',
+      pieceId: '0',
+      row: 3,
+      col: 3,
+      taskId: 't1',
+      question: 'Q?',
+      difficulty: 2,
+      reward: 2,
+      placements: [],
+      poolOrder: ['a1'],
+    };
+    await nextTick();
+    game.openPeek = null;
     game.peekStatusFlash = { kind: 'correct', until: Date.now() + 10000 };
     await waitForTourStart();
     expect(useGameOnboardingStore().activeBundleId).toBe('correct');
+    const knowledgeHl = wrapper.find('[data-test-id="game-onboarding-own-knowledge"]');
+    expect(knowledgeHl.exists()).toBe(true);
+    expect(knowledgeHl.classes()).toContain('knowledge-onboarding-highlight');
+    expect(knowledgeHl.text()).toMatch(/2/);
     // Correct/wrong step 1 highlights App header game-status (not Notify DOM).
     expect(gamePageSrc).toMatch(/peekStatusFlash/);
     const stepsSrc = readFileSync(
@@ -299,6 +326,7 @@ describe('GamePage game onboarding (SC-GAMEON-02…15 / SC-BOARD-100)', () => {
       'utf8',
     );
     expect(stepsSrc).toMatch(/data-test-id=game-status/);
+    expect(stepsSrc).toMatch(/game-onboarding-own-knowledge/);
   });
 
   it('SC-GAMEON-08/09: jail on trap + rescue on affordance', async () => {
@@ -404,6 +432,9 @@ describe('GamePage game onboarding (SC-GAMEON-02…15 / SC-BOARD-100)', () => {
     const stepIds = hosts.map((h) => h.attributes('data-step-id'));
     expect(stepIds).not.toContain('standings');
     expect(stepIds).toContain('strip');
+    expect(stepIds).toContain('return');
+    // Return chrome visible for Driver even when canReturn is false mid-tour.
+    expect(wrapper.find('[data-test-id="game-onboarding-return"]').exists()).toBe(true);
   });
 
   it('SC-GAMEON-12/13: Back disabled on first step; Готово marks whole bundle', async () => {
@@ -437,6 +468,32 @@ describe('GamePage game onboarding (SC-GAMEON-02…15 / SC-BOARD-100)', () => {
     onboarding.onTourDestroyed();
     expect(onboarding.isBundleDone('moves')).toBe(false);
     expect(onboarding.activeBundleId).toBeNull();
+  });
+
+  it('SC-GAMEON-15: overlay/Esc onDestroyed ends pause without marking (no onCloseClick)', async () => {
+    const { setActiveDriverScope } = await import('@/lib/activeDriverScope');
+    const { runGameTourDestroyCleanup } = await import('@/lib/gameOnboardingTourBridge');
+    const game = seedPlayingSeat();
+    game.phase = 'countdown';
+    wrapper = mountPage();
+    await flushPromises();
+    game.phase = 'playing';
+    await waitForTourStart();
+    expect(game.trainingPauseActive).toBe(true);
+    expect(useGameOnboardingStore().activeBundleId).toBe('intro');
+    roomSend.mockClear();
+
+    // Simulate boot onDestroyed after overlay click: scope game → store clear + bridge.
+    setActiveDriverScope('game');
+    setActiveDriverScope(null);
+    useGameOnboardingStore().onTourDestroyed();
+    runGameTourDestroyCleanup();
+    await flushPromises();
+
+    expect(roomSend).toHaveBeenCalledWith('trainingPause', { active: false });
+    expect(game.trainingPauseActive).toBe(false);
+    expect(useGameOnboardingStore().isBundleDone('intro')).toBe(false);
+    expect(useGameOnboardingStore().activeBundleId).toBeNull();
   });
 
   it('SC-GAMEON-15: unmount ends training pause without marking', async () => {
