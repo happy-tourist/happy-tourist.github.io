@@ -325,6 +325,8 @@ describe('Lobby onboarding UI (SC-ONBOARD-01…08, 10…12)', () => {
     expect(lobbyPageSrc).toMatch(/movePrevious/);
     expect(lobbyPageSrc).toMatch(/driveSegmentIds/);
     expect(lobbyPageSrc).toMatch(/onPrevClick/);
+    // Mid-segment Next: markHintDone then moveNext (must not clearActive → continueAfterHint).
+    expect(lobbyPageSrc).toMatch(/markHintDone\(hintId\);\s*\n\s*opts\.driver\.moveNext\(\)/);
 
     wrapper = getWrapper();
     await flushPromises();

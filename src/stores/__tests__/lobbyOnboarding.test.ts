@@ -104,10 +104,21 @@ describe('lobbyOnboarding store (SC-ONBOARD-05/09)', () => {
 
     expect(store.doneHints).toEqual(['createBtn']);
     expect(store.isFullyComplete).toBe(false);
-    expect(store.activeHintId).toBeNull();
+    // Keeps activeHintId so mid-segment Next can moveNext without continueAfterHint.
+    expect(store.activeHintId).toBe('createBtn');
     expect(JSON.parse(localStorage.getItem(LOBBY_ONBOARDING_STORAGE_KEY)!)).toEqual({
       doneHints: ['createBtn'],
     });
+  });
+
+  it('mid-segment markHintDone does not clear active (Prev stays in same drive)', () => {
+    const store = useLobbyOnboardingStore();
+    store.setActiveHintId('map');
+    store.markHintDone('map');
+    expect(store.doneHints).toEqual(['map']);
+    expect(store.activeHintId).toBe('map');
+    store.setActiveHintId('pack');
+    expect(store.activeHintId).toBe('pack');
   });
 
   it('onTourDestroyed marks only activeHintId when set (SC-ONBOARD-04)', () => {

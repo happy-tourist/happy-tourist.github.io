@@ -122,9 +122,10 @@ export const useLobbyOnboardingStore = defineStore('lobbyOnboarding', () => {
       doneHints.value = normalizeDoneHints([...doneHints.value, id]);
       persistDoneHints();
     }
-    if (activeHintId.value === id) {
-      activeHintId.value = null;
-    }
+    // Do NOT clear activeHintId here: mid-segment Driver Next marks the step done
+    // then moveNext(); clearing would fire LobbyPage continueAfterHint and restart
+    // a 1-step drive (Prev stuck disabled on pack/rooms). Segment end / destroy
+    // must call clearActiveHintId() explicitly.
   }
 
   /** Already know — mark every catalog hint done (SC-ONBOARD-03). */
@@ -167,6 +168,7 @@ export const useLobbyOnboardingStore = defineStore('lobbyOnboarding', () => {
     const id = activeHintId.value;
     if (id) {
       markHintDone(id);
+      clearActiveHintId();
     }
   }
 
