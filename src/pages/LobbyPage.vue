@@ -154,158 +154,186 @@
         </q-card-section>
 
         <q-card-section class="q-pt-none">
-          <q-select
-            v-model="createMapId"
+          <!-- Full-width highlight anchor (SC-ONBOARD highlight size; data-test-id on wrapper). -->
+          <div
+            class="lobby-onboarding-highlight"
             data-test-id="lobby-create-map"
-            :options="mapOptions"
-            emit-value
-            map-options
-            outlined
-            dense
-            :loading="pickersLoading"
-            :label="$t('lobby.map')"
-            :disable="creating || createHintsLocked"
-            @update:model-value="onMapSelected"
+            :data-disable="creating || createHintsLocked ? '1' : '0'"
           >
-            <template #option="scope">
-              <q-item v-bind="scope.itemProps" :data-test-id="`lobby-map-opt-${scope.opt.value}`">
-                <q-item-section avatar>
-                  <MapGridPreview :grid="scope.opt.grid" :size="40" />
-                </q-item-section>
-                <q-item-section>
-                  <q-item-label>{{ scope.opt.label }}</q-item-label>
-                  <q-item-label caption>
-                    {{
-                      $t('lobby.mapCapacity', {
-                        players: scope.opt.players,
-                        tourists: scope.opt.touristsPerPlayer,
-                      })
-                    }}
-                  </q-item-label>
-                </q-item-section>
-              </q-item>
-            </template>
-            <template #selected-item="scope">
-              <div
-                v-if="scope.opt"
-                class="row items-center no-wrap q-gutter-x-sm"
-                data-test-id="lobby-create-map-selected"
-              >
-                <MapGridPreview
-                  :grid="scope.opt.grid"
-                  :size="32"
-                  data-test-id="lobby-create-map-selected-preview"
-                />
-                <span data-test-id="lobby-create-map-selected-label">{{ scope.opt.label }}</span>
-              </div>
-            </template>
-            <template #no-option>
-              <q-item>
-                <q-item-section class="text-muted">{{ $t('lobby.emptyMaps') }}</q-item-section>
-              </q-item>
-            </template>
-          </q-select>
+            <q-select
+              v-model="createMapId"
+              :options="mapOptions"
+              emit-value
+              map-options
+              outlined
+              dense
+              class="full-width"
+              :loading="pickersLoading"
+              :label="$t('lobby.map')"
+              :disable="creating || createHintsLocked"
+              @update:model-value="onMapSelected"
+            >
+              <template #option="scope">
+                <q-item v-bind="scope.itemProps" :data-test-id="`lobby-map-opt-${scope.opt.value}`">
+                  <q-item-section avatar>
+                    <MapGridPreview :grid="scope.opt.grid" :size="40" />
+                  </q-item-section>
+                  <q-item-section>
+                    <q-item-label>{{ scope.opt.label }}</q-item-label>
+                    <q-item-label caption>
+                      {{
+                        $t('lobby.mapCapacity', {
+                          players: scope.opt.players,
+                          tourists: scope.opt.touristsPerPlayer,
+                        })
+                      }}
+                    </q-item-label>
+                  </q-item-section>
+                </q-item>
+              </template>
+              <template #selected-item="scope">
+                <div
+                  v-if="scope.opt"
+                  class="row items-center no-wrap q-gutter-x-sm"
+                  data-test-id="lobby-create-map-selected"
+                >
+                  <MapGridPreview
+                    :grid="scope.opt.grid"
+                    :size="32"
+                    data-test-id="lobby-create-map-selected-preview"
+                  />
+                  <span data-test-id="lobby-create-map-selected-label">{{ scope.opt.label }}</span>
+                </div>
+              </template>
+              <template #no-option>
+                <q-item>
+                  <q-item-section class="text-muted">{{ $t('lobby.emptyMaps') }}</q-item-section>
+                </q-item>
+              </template>
+            </q-select>
+          </div>
         </q-card-section>
 
         <q-card-section v-if="selectedMap" class="q-pt-none">
-          <div class="text-subtitle2 q-mb-sm">{{ $t('lobby.maxSeats') }}</div>
-          <q-option-group
-            v-model="createMaxSeats"
-            type="radio"
-            color="primary"
+          <div
+            class="lobby-onboarding-highlight"
             data-test-id="lobby-create-max-seats"
-            :options="maxSeatsOptions"
-            inline
-            :disable="creating || createHintsLocked"
-          />
+            :data-disable="creating || createHintsLocked ? '1' : '0'"
+          >
+            <div class="text-subtitle2 q-mb-sm">{{ $t('lobby.maxSeats') }}</div>
+            <q-option-group
+              v-model="createMaxSeats"
+              type="radio"
+              color="primary"
+              :options="maxSeatsOptions"
+              inline
+              :disable="creating || createHintsLocked"
+            />
+          </div>
         </q-card-section>
 
         <q-card-section v-if="selectedMap" class="q-pt-none">
-          <div class="text-subtitle2 q-mb-sm">{{ $t('lobby.opponentMode') }}</div>
-          <!--
-            QOptionGroup does not map options[].icon — render Material icons via
-            #label (SC-LOBBY-50 / D2: person / smart_toy).
-          -->
-          <q-option-group
-            v-model="createOpponentMode"
-            type="radio"
-            color="primary"
+          <div
+            class="lobby-onboarding-highlight"
             data-test-id="lobby-create-opponent-mode"
-            :options="opponentModeOptions"
-            inline
-            :disable="creating || createHintsLocked"
+            :data-disable="creating || createHintsLocked ? '1' : '0'"
           >
-            <template #label="opt">
-              <span class="row items-center no-wrap q-gutter-xs">
-                <q-icon :name="opt.icon" size="sm" :data-icon="opt.icon" />
-                <span>{{ opt.label }}</span>
-              </span>
-            </template>
-          </q-option-group>
+            <div class="text-subtitle2 q-mb-sm">{{ $t('lobby.opponentMode') }}</div>
+            <!--
+              QOptionGroup does not map options[].icon — render Material icons via
+              #label (SC-LOBBY-50 / D2: person / smart_toy).
+            -->
+            <q-option-group
+              v-model="createOpponentMode"
+              type="radio"
+              color="primary"
+              :options="opponentModeOptions"
+              inline
+              :disable="creating || createHintsLocked"
+            >
+              <template #label="opt">
+                <span class="row items-center no-wrap q-gutter-xs">
+                  <q-icon :name="opt.icon" size="sm" :data-icon="opt.icon" />
+                  <span>{{ opt.label }}</span>
+                </span>
+              </template>
+            </q-option-group>
+          </div>
         </q-card-section>
 
         <q-card-section class="q-pt-none">
-          <q-select
-            v-model="createPackId"
+          <div
+            class="lobby-onboarding-highlight"
             data-test-id="lobby-create-pack"
-            :options="packOptions"
-            emit-value
-            map-options
-            outlined
-            dense
-            :loading="pickersLoading || packDetailLoading"
-            :label="$t('lobby.pack')"
-            :disable="creating || createHintsLocked"
-            @update:model-value="onPackSelected"
+            :data-disable="creating || createHintsLocked ? '1' : '0'"
           >
-            <template #option="scope">
-              <q-item v-bind="scope.itemProps">
-                <q-item-section>
-                  <q-item-label>{{ scope.opt.title }}</q-item-label>
-                  <q-item-label v-if="scope.opt.description" caption>
-                    {{ scope.opt.description }}
-                  </q-item-label>
-                </q-item-section>
-              </q-item>
-            </template>
-            <template #selected-item="scope">
-              <span>{{ scope.opt?.title ?? scope.opt?.label ?? '' }}</span>
-            </template>
-            <template #no-option>
-              <q-item>
-                <q-item-section class="text-muted">{{ $t('lobby.emptyPacks') }}</q-item-section>
-              </q-item>
-            </template>
-          </q-select>
+            <q-select
+              v-model="createPackId"
+              :options="packOptions"
+              emit-value
+              map-options
+              outlined
+              dense
+              class="full-width"
+              :loading="pickersLoading || packDetailLoading"
+              :label="$t('lobby.pack')"
+              :disable="creating || createHintsLocked"
+              @update:model-value="onPackSelected"
+            >
+              <template #option="scope">
+                <q-item v-bind="scope.itemProps">
+                  <q-item-section>
+                    <q-item-label>{{ scope.opt.title }}</q-item-label>
+                    <q-item-label v-if="scope.opt.description" caption>
+                      {{ scope.opt.description }}
+                    </q-item-label>
+                  </q-item-section>
+                </q-item>
+              </template>
+              <template #selected-item="scope">
+                <span>{{ scope.opt?.title ?? scope.opt?.label ?? '' }}</span>
+              </template>
+              <template #no-option>
+                <q-item>
+                  <q-item-section class="text-muted">{{ $t('lobby.emptyPacks') }}</q-item-section>
+                </q-item>
+              </template>
+            </q-select>
+          </div>
         </q-card-section>
 
         <q-card-section v-if="createPackId" class="q-pt-none">
-          <div class="row items-center q-mb-sm">
-            <div class="text-subtitle2 col">{{ $t('lobby.taskSets') }}</div>
-            <q-btn
-              v-if="publishedTaskSets.length"
-              flat
-              dense
+          <div
+            class="lobby-onboarding-highlight"
+            data-test-id="lobby-create-task-sets"
+            :data-disable="creating || createHintsLocked ? '1' : '0'"
+          >
+            <div class="row items-center q-mb-sm">
+              <div class="text-subtitle2 col">{{ $t('lobby.taskSets') }}</div>
+              <q-btn
+                v-if="publishedTaskSets.length"
+                flat
+                dense
+                color="primary"
+                data-test-id="lobby-create-select-all-sets"
+                :label="$t('lobby.selectAllTaskSets')"
+                :disable="creating || createHintsLocked"
+                @click="selectAllTaskSets"
+              />
+            </div>
+            <div v-if="packDetailLoading" class="text-muted text-caption">…</div>
+            <div v-else-if="!publishedTaskSets.length" class="text-muted text-caption">
+              {{ $t('lobby.emptyTaskSets') }}
+            </div>
+            <q-option-group
+              v-else
+              v-model="createTaskSetIds"
+              type="checkbox"
               color="primary"
-              data-test-id="lobby-create-select-all-sets"
-              :label="$t('lobby.selectAllTaskSets')"
+              :options="taskSetOptions"
               :disable="creating || createHintsLocked"
-              @click="selectAllTaskSets"
             />
           </div>
-          <div v-if="packDetailLoading" class="text-muted text-caption">…</div>
-          <div v-else-if="!publishedTaskSets.length" class="text-muted text-caption">
-            {{ $t('lobby.emptyTaskSets') }}
-          </div>
-          <q-option-group
-            v-else
-            v-model="createTaskSetIds"
-            type="checkbox"
-            color="primary"
-            data-test-id="lobby-create-task-sets"
-            :options="taskSetOptions"
-            :disable="creating || createHintsLocked"
-          />
         </q-card-section>
 
         <q-card-actions align="right">
@@ -329,22 +357,24 @@
     </q-dialog>
 
     <!--
-      Single-step Driver segments (D3): only start/refresh/clear — one catalog hint
-      per drive(); host remounts via :key so vue3-driver re-registers the step.
+      Multi-step Driver segments (D3): one drive() for remaining ids in the segment
+      so Назад works; hosts remount via driveSegmentKey; highlight via target().
     -->
     <span
-      v-if="driveHintId"
-      :key="driveHintId"
-      v-driver-step="activeDriverStep"
+      v-for="(hintId, index) in driveSegmentIds"
+      :key="`${driveSegmentKey}-${hintId}`"
+      v-driver-step="activeDriverSteps[index]"
       class="lobby-onboarding-step-host"
       aria-hidden="true"
       data-test-id="lobby-onboarding-step-host"
+      :data-hint-id="hintId"
     />
   </q-page>
 </template>
 
 <script setup lang="ts">
 import { useDriver } from '@gfmois/vue3-driver';
+import type { Driver, DriveStep, HookOpts } from 'driver.js';
 import { computed, nextTick, onMounted, onUnmounted, ref, watch } from 'vue';
 import { useI18n } from 'vue-i18n';
 import { useRouter } from 'vue-router';
@@ -364,6 +394,8 @@ import { mapsErrorI18nKey, useMapsStore } from '@/stores/maps';
 
 const SURFACE_HINT_IDS: LobbyOnboardingHintId[] = ['createBtn', 'rooms'];
 const CREATE_INTRO_HINT_IDS: LobbyOnboardingHintId[] = ['map', 'pack'];
+const SELECTION_MAP_HINT_IDS: LobbyOnboardingHintId[] = ['seats', 'opponent'];
+const SELECTION_PACK_HINT_IDS: LobbyOnboardingHintId[] = ['taskSets'];
 const CREATE_MODAL_HINT_IDS: LobbyOnboardingHintId[] = [
   'map',
   'pack',
@@ -407,8 +439,10 @@ const { t } = useI18n();
 /** Persistent welcome fork — only Explain / Already know (SC-ONBOARD-01). */
 const welcomeOpen = ref(false);
 
-/** Current single-step Driver segment catalog id (null = no active drive host). */
-const driveHintId = ref<LobbyOnboardingHintId | null>(null);
+/** Remaining catalog ids registered in the current multi-step drive(). */
+const driveSegmentIds = ref<LobbyOnboardingHintId[]>([]);
+/** Bump to remount v-driver-step hosts when a new segment starts. */
+const driveSegmentKey = ref(0);
 /** Prefer :disable on create controls while a create-hint popover is active (D4). */
 const createHintsLocked = ref(false);
 /** Skip auto-continue when abort cleared activeHintId (leave / close create). */
@@ -422,7 +456,7 @@ let packSelectionEpoch = 0;
 /** Monotonic timestamps so pack-before-map keeps taskSets ahead of seats (SC-ONBOARD-14). */
 let mapSelectedAt = 0;
 let packSelectedAt = 0;
-/** Prevent overlapping startHint from parallel selection watchers. */
+/** Prevent overlapping startSegment from parallel selection watchers. */
 let hintStartLocked = false;
 
 const mapsErrorLabel = computed(() => {
@@ -453,8 +487,8 @@ function isHintDone(hintId: LobbyOnboardingHintId): boolean {
   return onboarding.doneHints.includes(hintId);
 }
 
-function firstRemaining(ids: readonly LobbyOnboardingHintId[]): LobbyOnboardingHintId | null {
-  return ids.find((id) => !isHintDone(id)) ?? null;
+function remainingOf(ids: readonly LobbyOnboardingHintId[]): LobbyOnboardingHintId[] {
+  return ids.filter((id) => !isHintDone(id));
 }
 
 /** Готово only when this hint is the sole remaining not-done catalog id (SC-ONBOARD-11/18). */
@@ -463,27 +497,67 @@ function isLastRemainingHint(hintId: LobbyOnboardingHintId): boolean {
   return notDone.length === 1 && notDone[0] === hintId;
 }
 
-function buildDriverStep(hintId: LobbyOnboardingHintId) {
+function endSegmentAndDestroy(hintId: LobbyOnboardingHintId, driverInstance: Driver) {
+  onboarding.markHintDone(hintId);
+  onboarding.clearActiveHintId();
+  driveSegmentIds.value = [];
+  try {
+    driverInstance.destroy();
+  } catch {
+    // mock / plugin edge
+  }
+}
+
+function buildDriverStep(
+  hintId: LobbyOnboardingHintId,
+  index: number,
+  segment: readonly LobbyOnboardingHintId[],
+) {
+  const isLastInSegment = index === segment.length - 1;
   const primaryAdvance = isLastRemainingHint(hintId)
     ? t('lobby.onboarding.done')
     : t('lobby.onboarding.next');
   return {
     scope: 'lobby' as const,
-    index: 0,
-    target: HINT_TARGET[hintId],
+    index,
+    // Resolve full-width create wrappers (avoid 0×0 remount host as highlight).
+    target: () => document.querySelector(HINT_TARGET[hintId]),
     disableActiveInteraction: true as const,
+    onHighlighted: () => {
+      onboarding.setActiveHintId(hintId);
+    },
     popover: {
       description: t(HINT_COPY_KEY[hintId]),
-      // Segment-terminal always — override Done label when catalog still open (D3).
+      // Segment-terminal Done label overridden when catalog still open (D3 / SC-ONBOARD-11/18).
       doneBtnText: primaryAdvance,
       nextBtnText: t('lobby.onboarding.next'),
       prevBtnText: t('lobby.onboarding.prev'),
+      disableButtons: index === 0 ? (['previous'] as const) : undefined,
+      onNextClick: (_el: Element | undefined, _step: DriveStep, opts: HookOpts) => {
+        if (!isLastInSegment) {
+          onboarding.markHintDone(hintId);
+          opts.driver.moveNext();
+          return;
+        }
+        endSegmentAndDestroy(hintId, opts.driver);
+      },
+      onPrevClick: (_el: Element | undefined, _step: DriveStep, opts: HookOpts) => {
+        opts.driver.movePrevious();
+      },
+      onCloseClick: (_el: Element | undefined, _step: DriveStep, opts: HookOpts) => {
+        endSegmentAndDestroy(hintId, opts.driver);
+      },
+      onDoneClick: (_el: Element | undefined, _step: DriveStep, opts: HookOpts) => {
+        endSegmentAndDestroy(hintId, opts.driver);
+      },
     },
   };
 }
 
-const activeDriverStep = computed(() =>
-  driveHintId.value ? buildDriverStep(driveHintId.value) : { scope: 'lobby' as const, index: 0 },
+const activeDriverSteps = computed(() =>
+  driveSegmentIds.value.map((hintId, index) =>
+    buildDriverStep(hintId, index, driveSegmentIds.value),
+  ),
 );
 
 function delay(ms: number): Promise<void> {
@@ -503,20 +577,27 @@ async function waitForDom(predicate: () => boolean, timeoutMs = 4000): Promise<b
   return predicate();
 }
 
-async function startHint(hintId: LobbyOnboardingHintId) {
+/** Start one Driver drive for all remaining ids in a segment (Prev within segment). */
+async function startSegment(ids: readonly LobbyOnboardingHintId[]) {
   // Claim synchronously: parallel map/pack schedules must not overwrite each other.
-  if (onboarding.isFullyComplete || hintStartLocked || driveHintId.value) {
+  if (onboarding.isFullyComplete || hintStartLocked || driveSegmentIds.value.length > 0) {
+    return;
+  }
+  const remaining = remainingOf(ids);
+  if (remaining.length === 0) {
     return;
   }
   hintStartLocked = true;
   abortingTour.value = false;
   onboarding.markTourStarted();
-  onboarding.setActiveHintId(hintId);
-  driveHintId.value = hintId;
-  if (CREATE_MODAL_HINT_IDS.includes(hintId)) {
+  const first = remaining[0]!;
+  onboarding.setActiveHintId(first);
+  driveSegmentIds.value = remaining;
+  driveSegmentKey.value += 1;
+  if (remaining.some((id) => CREATE_MODAL_HINT_IDS.includes(id))) {
     createHintsLocked.value = true;
   }
-  // Release before paint awaits so continueAfterHint can chain the next hint.
+  // Release before paint awaits so continueAfterHint can start the next segment.
   hintStartLocked = false;
 
   await nextTick();
@@ -524,7 +605,7 @@ async function startHint(hintId: LobbyOnboardingHintId) {
     requestAnimationFrame(() => resolve());
   });
   // Abort / superseded while waiting for paint.
-  if (driveHintId.value !== hintId || onboarding.activeHintId !== hintId) {
+  if (driveSegmentIds.value[0] !== first || onboarding.activeHintId !== first) {
     return;
   }
   driver.refresh('lobby');
@@ -538,7 +619,7 @@ function abortActiveTour() {
   // Only suppress continueAfterHint when clear will actually change activeHintId.
   abortingTour.value = hadActive;
   onboarding.clearActiveHintId();
-  driveHintId.value = null;
+  driveSegmentIds.value = [];
   createHintsLocked.value = false;
   try {
     driver.clear('lobby');
@@ -560,7 +641,7 @@ function packBranchPending(): boolean {
 
 /** After a create-hint segment unlocks, resume the other branch if already selected. */
 function maybeResumeSelectionHints() {
-  if (!createModalOpen.value || createHintsLocked.value || driveHintId.value) {
+  if (!createModalOpen.value || createHintsLocked.value || driveSegmentIds.value.length > 0) {
     return;
   }
   const mapPending = mapBranchPending();
@@ -588,7 +669,7 @@ async function scheduleSeatsOpponentHint() {
     !createMapId.value ||
     !createModalOpen.value ||
     createHintsLocked.value ||
-    driveHintId.value
+    driveSegmentIds.value.length > 0
   ) {
     return;
   }
@@ -603,7 +684,7 @@ async function scheduleSeatsOpponentHint() {
   // Seats/opponent mount under v-if="selectedMap" — wait for that, not document.querySelector
   // (VTU often mounts off-document; production still gets the controls once selectedMap is set).
   const ready = await waitForDom(() => Boolean(selectedMap.value));
-  if (!ready || epoch !== mapSelectionEpoch || driveHintId.value) {
+  if (!ready || epoch !== mapSelectionEpoch || driveSegmentIds.value.length > 0) {
     return;
   }
   // Pack selected earlier (or same tick) → let taskSets claim first; resume seats after.
@@ -615,11 +696,7 @@ async function scheduleSeatsOpponentHint() {
     return;
   }
   await nextTick();
-  if (!isHintDone('seats')) {
-    await startHint('seats');
-  } else if (!isHintDone('opponent')) {
-    await startHint('opponent');
-  }
+  await startSegment(SELECTION_MAP_HINT_IDS);
 }
 
 async function scheduleTaskSetsHint() {
@@ -627,7 +704,7 @@ async function scheduleTaskSetsHint() {
     !createPackId.value ||
     !createModalOpen.value ||
     createHintsLocked.value ||
-    driveHintId.value
+    driveSegmentIds.value.length > 0
   ) {
     return;
   }
@@ -643,7 +720,12 @@ async function scheduleTaskSetsHint() {
   const ready = await waitForDom(
     () => !packDetailLoading.value && publishedTaskSets.value.length > 0,
   );
-  if (!ready || epoch !== packSelectionEpoch || driveHintId.value || isHintDone('taskSets')) {
+  if (
+    !ready ||
+    epoch !== packSelectionEpoch ||
+    driveSegmentIds.value.length > 0 ||
+    isHintDone('taskSets')
+  ) {
     return;
   }
   // Map selected earlier → let seats/opponent claim first; resume taskSets after.
@@ -655,74 +737,64 @@ async function scheduleTaskSetsHint() {
     return;
   }
   await nextTick();
-  await startHint('taskSets');
+  await startSegment(SELECTION_PACK_HINT_IDS);
 }
 
+/**
+ * Segment-end only: after Close / last Next / Done cleared activeHintId.
+ * Remaining ids in the same catalog group start a new drive (early Close);
+ * mid-segment Next uses moveNext and never reaches here.
+ */
 async function continueAfterHint(completed: LobbyOnboardingHintId) {
+  // Drop prior hosts so a follow-up startSegment is not blocked (onTourDestroyed /
+  // endSegmentAndDestroy may leave or already clear this).
+  driveSegmentIds.value = [];
+  try {
+    driver.clear('lobby');
+  } catch {
+    // mock / plugin edge
+  }
+
   if (onboarding.isFullyComplete) {
-    driveHintId.value = null;
     createHintsLocked.value = false;
     return;
   }
 
-  if (completed === 'createBtn') {
-    const next = firstRemaining(SURFACE_HINT_IDS);
-    if (next) {
-      // Release prior segment claim so startHint can take the next (chain ≠ parallel).
-      driveHintId.value = null;
-      await startHint(next);
+  if (completed === 'createBtn' || completed === 'rooms') {
+    const rem = remainingOf(SURFACE_HINT_IDS);
+    if (rem.length) {
+      await startSegment(rem);
       return;
     }
-  }
-
-  if (completed === 'rooms') {
     // Waiting-for-create — do not full-complete (D3).
-    driveHintId.value = null;
     return;
   }
 
-  if (completed === 'map') {
-    const nextIntro = firstRemaining(CREATE_INTRO_HINT_IDS);
-    if (nextIntro) {
-      driveHintId.value = null;
-      await startHint(nextIntro);
+  if (completed === 'map' || completed === 'pack') {
+    const rem = remainingOf(CREATE_INTRO_HINT_IDS);
+    if (rem.length) {
+      await startSegment(rem);
       return;
     }
     // Both intros done — unlock for selection (SC-ONBOARD-13/14).
     createHintsLocked.value = false;
-    driveHintId.value = null;
     maybeResumeSelectionHints();
     return;
   }
 
-  if (completed === 'pack') {
-    const nextIntro = firstRemaining(CREATE_INTRO_HINT_IDS);
-    if (nextIntro) {
-      driveHintId.value = null;
-      await startHint(nextIntro);
+  if (completed === 'seats' || completed === 'opponent') {
+    const rem = remainingOf(SELECTION_MAP_HINT_IDS);
+    if (rem.length) {
+      await startSegment(rem);
       return;
     }
     createHintsLocked.value = false;
-    driveHintId.value = null;
     maybeResumeSelectionHints();
     return;
   }
 
-  if (completed === 'seats') {
-    if (!isHintDone('opponent')) {
-      driveHintId.value = null;
-      await startHint('opponent');
-      return;
-    }
+  if (completed === 'taskSets') {
     createHintsLocked.value = false;
-    driveHintId.value = null;
-    maybeResumeSelectionHints();
-    return;
-  }
-
-  if (completed === 'opponent' || completed === 'taskSets') {
-    createHintsLocked.value = false;
-    driveHintId.value = null;
     maybeResumeSelectionHints();
   }
 }
@@ -731,9 +803,9 @@ async function resumeSurfaceIfNeeded() {
   if (onboarding.isFullyComplete) {
     return;
   }
-  const next = firstRemaining(SURFACE_HINT_IDS);
-  if (next) {
-    await startHint(next);
+  const rem = remainingOf(SURFACE_HINT_IDS);
+  if (rem.length) {
+    await startSegment(rem);
   }
 }
 
@@ -741,14 +813,14 @@ async function startCreateSequenceIfNeeded() {
   if (onboarding.isFullyComplete || !createModalOpen.value) {
     return;
   }
-  const nextIntro = firstRemaining(CREATE_INTRO_HINT_IDS);
-  if (nextIntro) {
-    await startHint(nextIntro);
+  const rem = remainingOf(CREATE_INTRO_HINT_IDS);
+  if (rem.length) {
+    await startSegment(rem);
     return;
   }
   // Intros already done — unlock; resume selection-triggered hints if already picked.
   createHintsLocked.value = false;
-  driveHintId.value = null;
+  driveSegmentIds.value = [];
   maybeResumeSelectionHints();
 }
 
@@ -900,7 +972,7 @@ onUnmounted(() => {
 
 function onExplainRules() {
   welcomeOpen.value = false;
-  if (onboarding.tourStarted && driveHintId.value) {
+  if (onboarding.tourStarted && driveSegmentIds.value.length > 0) {
     return;
   }
   void resumeSurfaceIfNeeded();
@@ -1060,5 +1132,10 @@ async function onJoin(roomId: string) {
   height: 0;
   overflow: hidden;
   pointer-events: none;
+}
+
+/* Full-width create-field anchors so Driver highlights the whole control/section. */
+.lobby-onboarding-highlight {
+  width: 100%;
 }
 </style>

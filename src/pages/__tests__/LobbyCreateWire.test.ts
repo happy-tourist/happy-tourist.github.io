@@ -215,8 +215,8 @@ const stubs = {
     `,
     methods: {
       radioTestId(opt: { value: string | number; icon?: string }) {
-        const self = this as unknown as { $attrs: Record<string, unknown> };
-        if (self.$attrs['data-test-id'] === 'lobby-create-opponent-mode') {
+        // Opponent radios use people|ai values; seats are numeric (data-test-id may live on wrapper).
+        if (opt.value === 'people' || opt.value === 'ai') {
           return 'opponent-' + String(opt.value);
         }
         return 'seat-' + String(opt.value);
@@ -345,9 +345,9 @@ describe('lobby create & listing wire (SC-LOBBY-21…31)', () => {
   it('SC-LOBBY-21/29: create requires map; capacity in options only (no duplicate caption)', async () => {
     await openCreate();
     expect(mapsState.listMaps).toHaveBeenCalled();
-    expect(wrapper!.find('[data-test-id="lobby-create-map"]').attributes('data-label')).toBe(
-      'lobby.map',
-    );
+    expect(
+      wrapper!.find('[data-test-id="lobby-create-map"] .q-select-stub').attributes('data-label'),
+    ).toBe('lobby.map');
     expect(wrapper!.find('[data-test-id="lobby-create-map-capacity"]').exists()).toBe(false);
     expect(wrapper!.find('[data-test-id="opt-map-soft"]').exists()).toBe(false);
 

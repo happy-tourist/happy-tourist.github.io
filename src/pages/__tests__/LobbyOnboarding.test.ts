@@ -304,20 +304,39 @@ describe('Lobby onboarding UI (SC-ONBOARD-01…08, 10…12)', () => {
 
   it('SC-ONBOARD-20: create-form onboarding copy matches design D5', () => {
     expect(enUS.lobby.onboarding.mapHint).toBe(
-      'Выберите карту, по которой будут путешествовать туристы.',
+      'Необходимо выбрать карту, на которой будут путешествовать ваши туристы.',
     );
     expect(enUS.lobby.onboarding.packHint).toBe(
-      'Выберите набор карточек — его задания встретятся в пути.',
+      'Необходимо выбрать набор карточек с заданиями, которые нужно будет проходить во время путешествия.',
     );
     expect(enUS.lobby.onboarding.seatsHint).toBe(
-      'У каждой карты есть вместимость мест: одно место — соло; больше — с друзьями или компьютером.',
+      'Каждая карта рассчитана на определенное количество мест. Вы можете выбрать 1 место, и тогда будете играть один. А можете выбрать несколько, чтобы играть с друзьями или с компьютером.',
     );
     expect(enUS.lobby.onboarding.opponentHint).toBe(
-      'С людьми — игра в общем списке; с компьютером — вне списка, свободные места займёт ИИ.',
+      'Вы можете выбрать играть с реальными игроками или с компьютером.<br/><br/>Если выберете играть с людьми, то ваша созданная игра появится в общем списке и ваши друзья смогут к ней подключиться.<br/><br/>Если выберете играть с компьютером, то ваша игра в общем списке не появится. Все свободные места для игры займет компьютер.',
     );
     expect(enUS.lobby.onboarding.taskSetsHint).toBe(
-      'У набора карточек может быть несколько наборов заданий — выберите нужные.',
+      'У каждого набора карточек может быть несколько наборов заданий. Вы можете выбрать с каким набором играть.',
     );
+  });
+
+  it('surface segment registers createBtn+rooms in one drive (Prev available on rooms)', async () => {
+    expect(lobbyPageSrc).toMatch(/startSegment/);
+    expect(lobbyPageSrc).toMatch(/movePrevious/);
+    expect(lobbyPageSrc).toMatch(/driveSegmentIds/);
+    expect(lobbyPageSrc).toMatch(/onPrevClick/);
+
+    wrapper = getWrapper();
+    await flushPromises();
+    await wrapper.find('[data-test-id="lobby-onboarding-explain"]').trigger('click');
+    await waitForTourStart();
+
+    const hosts = wrapper.findAll('[data-test-id="lobby-onboarding-step-host"]');
+    expect(hosts.length).toBe(2);
+    expect(hosts.map((h) => h.attributes('data-hint-id'))).toEqual(['createBtn', 'rooms']);
+    expect(useLobbyOnboardingStore().activeHintId).toBe('createBtn');
+    // Second step must not disable previous (Назад on rooms).
+    expect(lobbyPageSrc).toMatch(/disableButtons:\s*index\s*===\s*0\s*\?\s*\(\['previous'\]/);
   });
 
   it('SC-ONBOARD-11: Driver chrome uses RU Далее / Назад / Готово', () => {
@@ -551,15 +570,19 @@ describe('Lobby create onboarding sequence (SC-ONBOARD-13…19)', () => {
     expect(store.activeHintId).toBe(hintId);
   }
 
-  it('SC-ONBOARD-13/17: create open starts map then pack intros with form locked', async () => {
+  it('SC-ONBOARD-13/17: create open starts map+pack intros in one drive with form locked', async () => {
     const store = await mountWithPartialSurfaceDone();
     expect(useDriver().start).not.toHaveBeenCalled();
 
     await openCreate();
     await waitForActiveHint('map');
     expect(useDriver().start).toHaveBeenCalledWith('lobby');
+    const introHosts = wrapper!.findAll('[data-test-id="lobby-onboarding-step-host"]');
+    expect(introHosts.length).toBe(2);
+    expect(introHosts.map((h) => h.attributes('data-hint-id'))).toEqual(['map', 'pack']);
     expect(wrapper!.find('[data-test-id="lobby-create-map"]').attributes('data-disable')).toBe('1');
 
+    // Early segment end (Close / onDestroyed) → resume remaining pack as follow-up drive.
     await advanceActiveHint();
     await waitForActiveHint('pack');
     expect(store.doneHints).toEqual(['createBtn', 'rooms', 'map']);
