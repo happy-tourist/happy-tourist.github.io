@@ -20,7 +20,6 @@
     <div class="row q-col-gutter-md q-mb-lg">
       <div class="col-12 col-sm-auto">
         <q-btn
-          v-driver-step="createDriverStep"
           color="primary"
           icon="add"
           data-test-id="lobby-create-open"
@@ -48,7 +47,7 @@
     </q-banner>
 
     <!-- SC-ONBOARD-07: stable host for rooms hint (loading / empty / grid). -->
-    <div v-driver-step="roomsDriverStep" data-test-id="lobby-available-games">
+    <div data-test-id="lobby-available-games">
       <div class="text-subtitle1 q-mb-sm">Доступные игры</div>
 
       <div v-if="game.listing" class="text-muted">Загрузка списка комнат…</div>
@@ -165,7 +164,7 @@
             dense
             :loading="pickersLoading"
             :label="$t('lobby.map')"
-            :disable="creating"
+            :disable="creating || createHintsLocked"
             @update:model-value="onMapSelected"
           >
             <template #option="scope">
@@ -217,7 +216,7 @@
             data-test-id="lobby-create-max-seats"
             :options="maxSeatsOptions"
             inline
-            :disable="creating"
+            :disable="creating || createHintsLocked"
           />
         </q-card-section>
 
@@ -234,7 +233,7 @@
             data-test-id="lobby-create-opponent-mode"
             :options="opponentModeOptions"
             inline
-            :disable="creating"
+            :disable="creating || createHintsLocked"
           >
             <template #label="opt">
               <span class="row items-center no-wrap q-gutter-xs">
@@ -256,7 +255,7 @@
             dense
             :loading="pickersLoading || packDetailLoading"
             :label="$t('lobby.pack')"
-            :disable="creating"
+            :disable="creating || createHintsLocked"
             @update:model-value="onPackSelected"
           >
             <template #option="scope">
@@ -290,7 +289,7 @@
               color="primary"
               data-test-id="lobby-create-select-all-sets"
               :label="$t('lobby.selectAllTaskSets')"
-              :disable="creating"
+              :disable="creating || createHintsLocked"
               @click="selectAllTaskSets"
             />
           </div>
@@ -305,13 +304,14 @@
             color="primary"
             data-test-id="lobby-create-task-sets"
             :options="taskSetOptions"
-            :disable="creating"
+            :disable="creating || createHintsLocked"
           />
         </q-card-section>
 
         <q-card-actions align="right">
           <q-btn
             flat
+            data-test-id="lobby-create-cancel"
             :label="$t('lobby.createCancel')"
             :disable="creating"
             @click="closeCreateModal"
@@ -327,12 +327,25 @@
         </q-card-actions>
       </q-card>
     </q-dialog>
+
+    <!--
+      Single-step Driver segments (D3): only start/refresh/clear — one catalog hint
+      per drive(); host remounts via :key so vue3-driver re-registers the step.
+    -->
+    <span
+      v-if="driveHintId"
+      :key="driveHintId"
+      v-driver-step="activeDriverStep"
+      class="lobby-onboarding-step-host"
+      aria-hidden="true"
+      data-test-id="lobby-onboarding-step-host"
+    />
   </q-page>
 </template>
 
 <script setup lang="ts">
 import { useDriver } from '@gfmois/vue3-driver';
-import { computed, nextTick, onMounted, onUnmounted, ref } from 'vue';
+import { computed, nextTick, onMounted, onUnmounted, ref, watch } from 'vue';
 import { useI18n } from 'vue-i18n';
 import { useRouter } from 'vue-router';
 import type { RoomAvailable } from '@colyseus/sdk';
@@ -342,8 +355,45 @@ import MapGridPreview from '@/components/MapGridPreview.vue';
 import { useAuthStore } from '@/stores/auth';
 import { useContentStore, contentErrorI18nKey, type TaskSet } from '@/stores/content';
 import { useGameStore, type GameRoomMeta, type OpponentMode } from '@/stores/game';
-import { useLobbyOnboardingStore } from '@/stores/lobbyOnboarding';
+import {
+  LOBBY_ONBOARDING_HINT_IDS,
+  useLobbyOnboardingStore,
+  type LobbyOnboardingHintId,
+} from '@/stores/lobbyOnboarding';
 import { mapsErrorI18nKey, useMapsStore } from '@/stores/maps';
+
+const SURFACE_HINT_IDS: LobbyOnboardingHintId[] = ['createBtn', 'rooms'];
+const CREATE_INTRO_HINT_IDS: LobbyOnboardingHintId[] = ['map', 'pack'];
+const CREATE_MODAL_HINT_IDS: LobbyOnboardingHintId[] = [
+  'map',
+  'pack',
+  'seats',
+  'opponent',
+  'taskSets',
+];
+
+const HINT_COPY_KEY: Record<LobbyOnboardingHintId, string> = {
+  createBtn: 'lobby.onboarding.createHint',
+  rooms: 'lobby.onboarding.roomsHint',
+  map: 'lobby.onboarding.mapHint',
+  pack: 'lobby.onboarding.packHint',
+  seats: 'lobby.onboarding.seatsHint',
+  opponent: 'lobby.onboarding.opponentHint',
+  taskSets: 'lobby.onboarding.taskSetsHint',
+};
+
+const HINT_TARGET: Record<LobbyOnboardingHintId, string> = {
+  createBtn: '[data-test-id=lobby-create-open]',
+  rooms: '[data-test-id=lobby-available-games]',
+  map: '[data-test-id=lobby-create-map]',
+  pack: '[data-test-id=lobby-create-pack]',
+  seats: '[data-test-id=lobby-create-max-seats]',
+  opponent: '[data-test-id=lobby-create-opponent-mode]',
+  taskSets: '[data-test-id=lobby-create-task-sets]',
+};
+
+/** Canon delay after map/pack selection before seats/taskSets hints (D3). */
+const SELECTION_HINT_DELAY_MS = 500;
 
 const auth = useAuthStore();
 const game = useGameStore();
@@ -357,19 +407,23 @@ const { t } = useI18n();
 /** Persistent welcome fork — only Explain / Already know (SC-ONBOARD-01). */
 const welcomeOpen = ref(false);
 
-const createDriverStep = computed(() => ({
-  scope: 'lobby' as const,
-  index: 0,
-  // Quasar q-btn host → real DOM via selector (design D3).
-  target: '[data-test-id=lobby-create-open]',
-  popover: { description: t('lobby.onboarding.createHint') },
-}));
-
-const roomsDriverStep = computed(() => ({
-  scope: 'lobby' as const,
-  index: 1,
-  popover: { description: t('lobby.onboarding.roomsHint') },
-}));
+/** Current single-step Driver segment catalog id (null = no active drive host). */
+const driveHintId = ref<LobbyOnboardingHintId | null>(null);
+/** Prefer :disable on create controls while a create-hint popover is active (D4). */
+const createHintsLocked = ref(false);
+/** Skip auto-continue when abort cleared activeHintId (leave / close create). */
+const abortingTour = ref(false);
+/**
+ * Separate epochs per selection branch so map↔pack picks within 500ms do not
+ * cancel each other (SC-ONBOARD-14). Abort / re-select still bumps the branch.
+ */
+let mapSelectionEpoch = 0;
+let packSelectionEpoch = 0;
+/** Monotonic timestamps so pack-before-map keeps taskSets ahead of seats (SC-ONBOARD-14). */
+let mapSelectedAt = 0;
+let packSelectedAt = 0;
+/** Prevent overlapping startHint from parallel selection watchers. */
+let hintStartLocked = false;
 
 const mapsErrorLabel = computed(() => {
   const key = mapsErrorI18nKey(maps.error);
@@ -394,6 +448,309 @@ const createTaskSetIds = ref<string[]>([]);
 const createMaxSeats = ref(2);
 /** People vs AI; default people on open/reset (SC-LOBBY-50); no client coerce at maxSeats=1. */
 const createOpponentMode = ref<OpponentMode>('people');
+
+function isHintDone(hintId: LobbyOnboardingHintId): boolean {
+  return onboarding.doneHints.includes(hintId);
+}
+
+function firstRemaining(ids: readonly LobbyOnboardingHintId[]): LobbyOnboardingHintId | null {
+  return ids.find((id) => !isHintDone(id)) ?? null;
+}
+
+/** Готово only when this hint is the sole remaining not-done catalog id (SC-ONBOARD-11/18). */
+function isLastRemainingHint(hintId: LobbyOnboardingHintId): boolean {
+  const notDone = LOBBY_ONBOARDING_HINT_IDS.filter((id) => !isHintDone(id));
+  return notDone.length === 1 && notDone[0] === hintId;
+}
+
+function buildDriverStep(hintId: LobbyOnboardingHintId) {
+  const primaryAdvance = isLastRemainingHint(hintId)
+    ? t('lobby.onboarding.done')
+    : t('lobby.onboarding.next');
+  return {
+    scope: 'lobby' as const,
+    index: 0,
+    target: HINT_TARGET[hintId],
+    disableActiveInteraction: true as const,
+    popover: {
+      description: t(HINT_COPY_KEY[hintId]),
+      // Segment-terminal always — override Done label when catalog still open (D3).
+      doneBtnText: primaryAdvance,
+      nextBtnText: t('lobby.onboarding.next'),
+      prevBtnText: t('lobby.onboarding.prev'),
+    },
+  };
+}
+
+const activeDriverStep = computed(() =>
+  driveHintId.value ? buildDriverStep(driveHintId.value) : { scope: 'lobby' as const, index: 0 },
+);
+
+function delay(ms: number): Promise<void> {
+  return new Promise((resolve) => {
+    setTimeout(resolve, ms);
+  });
+}
+
+async function waitForDom(predicate: () => boolean, timeoutMs = 4000): Promise<boolean> {
+  const started = Date.now();
+  while (Date.now() - started < timeoutMs) {
+    if (predicate()) {
+      return true;
+    }
+    await delay(40);
+  }
+  return predicate();
+}
+
+async function startHint(hintId: LobbyOnboardingHintId) {
+  // Claim synchronously: parallel map/pack schedules must not overwrite each other.
+  if (onboarding.isFullyComplete || hintStartLocked || driveHintId.value) {
+    return;
+  }
+  hintStartLocked = true;
+  abortingTour.value = false;
+  onboarding.markTourStarted();
+  onboarding.setActiveHintId(hintId);
+  driveHintId.value = hintId;
+  if (CREATE_MODAL_HINT_IDS.includes(hintId)) {
+    createHintsLocked.value = true;
+  }
+  // Release before paint awaits so continueAfterHint can chain the next hint.
+  hintStartLocked = false;
+
+  await nextTick();
+  await new Promise<void>((resolve) => {
+    requestAnimationFrame(() => resolve());
+  });
+  // Abort / superseded while waiting for paint.
+  if (driveHintId.value !== hintId || onboarding.activeHintId !== hintId) {
+    return;
+  }
+  driver.refresh('lobby');
+  driver.start('lobby');
+}
+
+function abortActiveTour() {
+  mapSelectionEpoch += 1;
+  packSelectionEpoch += 1;
+  const hadActive = onboarding.activeHintId != null;
+  // Only suppress continueAfterHint when clear will actually change activeHintId.
+  abortingTour.value = hadActive;
+  onboarding.clearActiveHintId();
+  driveHintId.value = null;
+  createHintsLocked.value = false;
+  try {
+    driver.clear('lobby');
+  } catch {
+    // mock / plugin edge
+  }
+  if (!hadActive) {
+    abortingTour.value = false;
+  }
+}
+
+function mapBranchPending(): boolean {
+  return Boolean(createMapId.value) && !(isHintDone('seats') && isHintDone('opponent'));
+}
+
+function packBranchPending(): boolean {
+  return Boolean(createPackId.value) && !isHintDone('taskSets');
+}
+
+/** After a create-hint segment unlocks, resume the other branch if already selected. */
+function maybeResumeSelectionHints() {
+  if (!createModalOpen.value || createHintsLocked.value || driveHintId.value) {
+    return;
+  }
+  const mapPending = mapBranchPending();
+  const packPending = packBranchPending();
+  if (mapPending && packPending) {
+    // First selection wins display order (SC-ONBOARD-14).
+    if (packSelectedAt > 0 && (mapSelectedAt === 0 || packSelectedAt <= mapSelectedAt)) {
+      void scheduleTaskSetsHint();
+    } else {
+      void scheduleSeatsOpponentHint();
+    }
+    return;
+  }
+  if (mapPending) {
+    void scheduleSeatsOpponentHint();
+    return;
+  }
+  if (packPending) {
+    void scheduleTaskSetsHint();
+  }
+}
+
+async function scheduleSeatsOpponentHint() {
+  if (
+    !createMapId.value ||
+    !createModalOpen.value ||
+    createHintsLocked.value ||
+    driveHintId.value
+  ) {
+    return;
+  }
+  if (isHintDone('seats') && isHintDone('opponent')) {
+    return;
+  }
+  const epoch = ++mapSelectionEpoch;
+  await delay(SELECTION_HINT_DELAY_MS);
+  if (epoch !== mapSelectionEpoch || !createModalOpen.value || createHintsLocked.value) {
+    return;
+  }
+  // Seats/opponent mount under v-if="selectedMap" — wait for that, not document.querySelector
+  // (VTU often mounts off-document; production still gets the controls once selectedMap is set).
+  const ready = await waitForDom(() => Boolean(selectedMap.value));
+  if (!ready || epoch !== mapSelectionEpoch || driveHintId.value) {
+    return;
+  }
+  // Pack selected earlier (or same tick) → let taskSets claim first; resume seats after.
+  if (
+    packBranchPending() &&
+    packSelectedAt > 0 &&
+    (mapSelectedAt === 0 || packSelectedAt <= mapSelectedAt)
+  ) {
+    return;
+  }
+  await nextTick();
+  if (!isHintDone('seats')) {
+    await startHint('seats');
+  } else if (!isHintDone('opponent')) {
+    await startHint('opponent');
+  }
+}
+
+async function scheduleTaskSetsHint() {
+  if (
+    !createPackId.value ||
+    !createModalOpen.value ||
+    createHintsLocked.value ||
+    driveHintId.value
+  ) {
+    return;
+  }
+  if (isHintDone('taskSets')) {
+    return;
+  }
+  const epoch = ++packSelectionEpoch;
+  await delay(SELECTION_HINT_DELAY_MS);
+  if (epoch !== packSelectionEpoch || !createModalOpen.value || createHintsLocked.value) {
+    return;
+  }
+  // Task-sets control mounts when pack detail loaded + published sets exist (not loading caption).
+  const ready = await waitForDom(
+    () => !packDetailLoading.value && publishedTaskSets.value.length > 0,
+  );
+  if (!ready || epoch !== packSelectionEpoch || driveHintId.value || isHintDone('taskSets')) {
+    return;
+  }
+  // Map selected earlier → let seats/opponent claim first; resume taskSets after.
+  if (
+    mapBranchPending() &&
+    mapSelectedAt > 0 &&
+    (packSelectedAt === 0 || mapSelectedAt < packSelectedAt)
+  ) {
+    return;
+  }
+  await nextTick();
+  await startHint('taskSets');
+}
+
+async function continueAfterHint(completed: LobbyOnboardingHintId) {
+  if (onboarding.isFullyComplete) {
+    driveHintId.value = null;
+    createHintsLocked.value = false;
+    return;
+  }
+
+  if (completed === 'createBtn') {
+    const next = firstRemaining(SURFACE_HINT_IDS);
+    if (next) {
+      // Release prior segment claim so startHint can take the next (chain ≠ parallel).
+      driveHintId.value = null;
+      await startHint(next);
+      return;
+    }
+  }
+
+  if (completed === 'rooms') {
+    // Waiting-for-create — do not full-complete (D3).
+    driveHintId.value = null;
+    return;
+  }
+
+  if (completed === 'map') {
+    const nextIntro = firstRemaining(CREATE_INTRO_HINT_IDS);
+    if (nextIntro) {
+      driveHintId.value = null;
+      await startHint(nextIntro);
+      return;
+    }
+    // Both intros done — unlock for selection (SC-ONBOARD-13/14).
+    createHintsLocked.value = false;
+    driveHintId.value = null;
+    maybeResumeSelectionHints();
+    return;
+  }
+
+  if (completed === 'pack') {
+    const nextIntro = firstRemaining(CREATE_INTRO_HINT_IDS);
+    if (nextIntro) {
+      driveHintId.value = null;
+      await startHint(nextIntro);
+      return;
+    }
+    createHintsLocked.value = false;
+    driveHintId.value = null;
+    maybeResumeSelectionHints();
+    return;
+  }
+
+  if (completed === 'seats') {
+    if (!isHintDone('opponent')) {
+      driveHintId.value = null;
+      await startHint('opponent');
+      return;
+    }
+    createHintsLocked.value = false;
+    driveHintId.value = null;
+    maybeResumeSelectionHints();
+    return;
+  }
+
+  if (completed === 'opponent' || completed === 'taskSets') {
+    createHintsLocked.value = false;
+    driveHintId.value = null;
+    maybeResumeSelectionHints();
+  }
+}
+
+async function resumeSurfaceIfNeeded() {
+  if (onboarding.isFullyComplete) {
+    return;
+  }
+  const next = firstRemaining(SURFACE_HINT_IDS);
+  if (next) {
+    await startHint(next);
+  }
+}
+
+async function startCreateSequenceIfNeeded() {
+  if (onboarding.isFullyComplete || !createModalOpen.value) {
+    return;
+  }
+  const nextIntro = firstRemaining(CREATE_INTRO_HINT_IDS);
+  if (nextIntro) {
+    await startHint(nextIntro);
+    return;
+  }
+  // Intros already done — unlock; resume selection-triggered hints if already picked.
+  createHintsLocked.value = false;
+  driveHintId.value = null;
+  maybeResumeSelectionHints();
+}
 
 const inCatalogMaps = computed(() =>
   (maps.list ?? []).filter((m) => m.hasLive && m.inCatalog === true),
@@ -486,42 +843,77 @@ const canConfirmCreate = computed(
     createMaxSeats.value <= (selectedMap.value?.players ?? 0),
 );
 
+// Explicit dismiss / segment end → store marks activeHintId; then continue chain (D3).
+watch(
+  () => onboarding.activeHintId,
+  (id, prev) => {
+    if (abortingTour.value) {
+      abortingTour.value = false;
+      return;
+    }
+    if (prev && id === null) {
+      void continueAfterHint(prev);
+    }
+  },
+);
+
+// SC-ONBOARD-15: map select → 500ms + seats mounted → seats → opponent.
+watch(createMapId, (mapId) => {
+  if (!mapId) {
+    mapSelectionEpoch += 1;
+    mapSelectedAt = 0;
+    return;
+  }
+  mapSelectedAt = Date.now();
+  void scheduleSeatsOpponentHint();
+});
+
+// SC-ONBOARD-16: pack select → 500ms + !packDetailLoading + taskSets mounted.
+watch(createPackId, (packId) => {
+  if (!packId) {
+    packSelectionEpoch += 1;
+    packSelectedAt = 0;
+    return;
+  }
+  packSelectedAt = Date.now();
+  void scheduleTaskSetsHint();
+});
+
 onMounted(() => {
   void game.subscribeLobby();
-  if (!onboarding.lobbyCompleted) {
-    welcomeOpen.value = true;
+  if (onboarding.isFullyComplete) {
+    return;
   }
+  // Welcome only when doneHints empty; partial → auto-resume (SC-ONBOARD-01/21).
+  if (onboarding.doneHints.length === 0) {
+    welcomeOpen.value = true;
+    return;
+  }
+  void resumeSurfaceIfNeeded();
 });
 
 onUnmounted(() => {
   void game.unsubscribeLobby();
-  // Mid-tour leave / page teardown → same as tour abort (SC-ONBOARD-04).
-  // vue3-driver does not expose destroy(); onDestroyed may not run on route change.
-  if (onboarding.tourStarted) {
-    onboarding.onTourDestroyed();
-  }
+  // Abort leave Lobby: clear activeHintId BEFORE destroy (SC-ONBOARD-04) — do not mark.
+  abortActiveTour();
 });
 
 function onExplainRules() {
   welcomeOpen.value = false;
-  if (onboarding.tourStarted) {
+  if (onboarding.tourStarted && driveHintId.value) {
     return;
   }
-  onboarding.markTourStarted();
-  // Register steps first, then start after paint (design D2 / D3).
-  void nextTick(() => {
-    requestAnimationFrame(() => {
-      driver.start('lobby');
-    });
-  });
+  void resumeSurfaceIfNeeded();
 }
 
 function onAlreadyKnow() {
   welcomeOpen.value = false;
+  abortActiveTour();
   onboarding.markCompleted();
 }
 
 function onRepeatOnboarding() {
+  abortActiveTour();
   onboarding.reset();
   welcomeOpen.value = true;
 }
@@ -532,6 +924,8 @@ function resetCreateForm() {
   createTaskSetIds.value = [];
   createMaxSeats.value = 2;
   createOpponentMode.value = 'people';
+  mapSelectedAt = 0;
+  packSelectedAt = 0;
 }
 
 async function openCreateModal() {
@@ -546,12 +940,22 @@ async function openCreateModal() {
   } finally {
     pickersLoading.value = false;
   }
+  await nextTick();
+  await new Promise<void>((resolve) => {
+    requestAnimationFrame(() => resolve());
+  });
+  // Create tour starts on modal open after paint / pickers ready (D3 / D7).
+  void startCreateSequenceIfNeeded();
 }
 
 function closeCreateModal() {
   if (creating.value) {
     return;
   }
+  // Abort close create (even mid-hint): clear active before tear-down; same remaining
+  // hint resumes (SC-ONBOARD-04 / D3). Form fields stay :disable via createHintsLocked;
+  // cancel stays actionable so the player can leave the dialog.
+  abortActiveTour();
   createModalOpen.value = false;
 }
 
@@ -621,6 +1025,7 @@ async function onConfirmCreate() {
       maxSeats: createMaxSeats.value,
       opponentMode: createOpponentMode.value,
     });
+    abortActiveTour();
     createModalOpen.value = false;
     await router.push({ name: 'game', params: { roomId: room.roomId } });
   } catch {
@@ -646,3 +1051,14 @@ async function onJoin(roomId: string) {
   }
 }
 </script>
+
+<style scoped>
+/* Registration-only host — highlight uses step `target` selectors (D3). */
+.lobby-onboarding-step-host {
+  position: absolute;
+  width: 0;
+  height: 0;
+  overflow: hidden;
+  pointer-events: none;
+}
+</style>

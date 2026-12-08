@@ -28,7 +28,8 @@ export default defineBoot(({ app }) => {
     nextBtnText: tChrome('lobby.onboarding.next', chromeFallback.next),
     prevBtnText: tChrome('lobby.onboarding.prev', chromeFallback.prev),
     doneBtnText: tChrome('lobby.onboarding.done', chromeFallback.done),
-    // Any tour close/finish → device completed (SC-ONBOARD-04 / design D3).
+    // Segment end / explicit dismiss → mark only activeHintId if still set (D3 / SC-ONBOARD-04).
+    // Abort paths clear activeHintId before destroy so this is a no-op.
     onDestroyed: () => {
       useLobbyOnboardingStore().onTourDestroyed();
     },

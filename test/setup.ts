@@ -8,14 +8,16 @@ const driverMocks = vi.hoisted(() => ({
   clear: vi.fn(),
 }));
 
-/** Driver.js overlay is flaky in jsdom — mock composable; assert start/completed. */
+/** Driver.js overlay is flaky in jsdom — mock composable; assert start/refresh/clear. */
 vi.mock('@gfmois/vue3-driver', () => ({
   useDriver: () => driverMocks,
   Vue3DriverPlugin: { install: () => undefined },
 }));
 
 beforeEach(() => {
-  // Isolate device-local prefs (theme / lobby onboarding) across test files.
+  // Game tests often stub localStorage without Storage.clear; restore real
+  // Storage so device prefs (theme / lobby `doneHints`) stay isolated.
+  vi.unstubAllGlobals();
   localStorage.clear();
   setActivePinia(createPinia());
   driverMocks.start.mockClear();
