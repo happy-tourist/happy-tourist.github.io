@@ -1371,8 +1371,9 @@ const correctKnowledgeOnboarding = computed(
     if (!seat) {
       return null;
     }
+    // boardPieces is already unfinished (+ finishing clip); BoardPiece has no `finished`.
     const own = boardPieces.value.filter(
-      (p) => p.sessionId === seat.sessionId && !p.disappearing && !isFinishedPiece(p),
+      (p) => p.sessionId === seat.sessionId && !p.disappearing,
     );
     if (own.length === 0) {
       return null;
