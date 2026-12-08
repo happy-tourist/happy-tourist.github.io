@@ -86,7 +86,8 @@ const CORRECT_STEPS: GameOnboardingStepDef[] = [
   {
     stepId: 'emptyCell',
     copyKey: 'game.onboarding.correct.emptyCell',
-    target: '[data-test-id=game-onboarding-own-cell]',
+    // Emptied task under the scoring tourist — not first own-cell / bare piece.
+    target: '[data-test-id=game-onboarding-correct-empty-cell]',
   },
   {
     stepId: 'knowledge',
@@ -104,7 +105,8 @@ const WRONG_STEPS: GameOnboardingStepDef[] = [
   {
     stepId: 'cell',
     copyKey: 'game.onboarding.wrong.cell',
-    target: '[data-test-id=game-onboarding-own-cell]',
+    // Flipped task under the answering tourist — not first generic own-cell.
+    target: '[data-test-id=game-onboarding-wrong-cell]',
   },
 ];
 

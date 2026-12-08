@@ -162,10 +162,44 @@ describe('GamePage game onboarding (SC-GAMEON-02…15 / SC-BOARD-100)', () => {
     expect(driverBootSrc).toMatch(/setActiveDriverScope\(null\)/);
     expect(driverBootSrc).toMatch(/useGameOnboardingStore\(\)\.onTourDestroyed/);
     expect(driverBootSrc).toMatch(/runGameTourDestroyCleanup/);
+    expect(driverBootSrc).toMatch(/runGameTourOverlayAdvance/);
+    expect(driverBootSrc).toMatch(/overlayClickBehavior/);
     expect(driverBootSrc).toMatch(/useLobbyOnboardingStore\(\)\.onTourDestroyed/);
     expect(gamePageSrc).toMatch(/setActiveDriverScope\('game'\)/);
     expect(gamePageSrc).toMatch(/scope:\s*'game'/);
     expect(gamePageSrc).toMatch(/registerGameTourDestroyCleanup/);
+    expect(gamePageSrc).toMatch(/registerGameTourOverlayAdvance/);
+  });
+
+  it('overlay advance: non-last moveNext; last completes bundle (like Далее)', async () => {
+    const { runGameTourOverlayAdvance } = await import('@/lib/gameOnboardingTourBridge');
+    const game = seedPlayingSeat();
+    game.phase = 'countdown';
+    wrapper = mountPage();
+    await flushPromises();
+    game.phase = 'playing';
+    await waitForTourStart();
+
+    const onboarding = useGameOnboardingStore();
+    expect(onboarding.activeBundleId).toBe('intro');
+    expect(onboarding.isBundleDone('intro')).toBe(false);
+
+    const fakeDriver = {
+      isLastStep: () => false,
+      hasNextStep: () => true,
+      moveNext: vi.fn(),
+      destroy: vi.fn(),
+    };
+    runGameTourOverlayAdvance(fakeDriver as never);
+    expect(fakeDriver.moveNext).toHaveBeenCalled();
+    expect(onboarding.isBundleDone('intro')).toBe(false);
+
+    fakeDriver.isLastStep = () => true;
+    fakeDriver.moveNext.mockClear();
+    runGameTourOverlayAdvance(fakeDriver as never);
+    expect(fakeDriver.moveNext).not.toHaveBeenCalled();
+    expect(onboarding.isBundleDone('intro')).toBe(true);
+    expect(onboarding.activeBundleId).toBeNull();
   });
 
   it('SC-GAMEON-02: intro starts after countdown→playing with pause', async () => {
@@ -297,7 +331,7 @@ describe('GamePage game onboarding (SC-GAMEON-02…15 / SC-BOARD-100)', () => {
     await nextTick();
     expect(useGameOnboardingStore().activeBundleId).not.toBe('wrong');
 
-    // Own peek before correct — knowledge step uses board TL badge, not bare tourist.
+    // Own peek before correct — emptyCell = last peek land; knowledge = TL badge.
     game.openPeek = {
       sessionId: 's1',
       pieceId: '0',
@@ -312,9 +346,12 @@ describe('GamePage game onboarding (SC-GAMEON-02…15 / SC-BOARD-100)', () => {
     };
     await nextTick();
     game.openPeek = null;
+    game.removedTaskKeys = ['3,3'];
     game.peekStatusFlash = { kind: 'correct', until: Date.now() + 10000 };
     await waitForTourStart();
     expect(useGameOnboardingStore().activeBundleId).toBe('correct');
+    const emptyCell = wrapper.find('[data-test-id="game-onboarding-correct-empty-cell"]');
+    expect(emptyCell.exists()).toBe(true);
     const knowledgeHl = wrapper.find('[data-test-id="game-onboarding-own-knowledge"]');
     expect(knowledgeHl.exists()).toBe(true);
     expect(knowledgeHl.classes()).toContain('knowledge-onboarding-highlight');
@@ -326,6 +363,7 @@ describe('GamePage game onboarding (SC-GAMEON-02…15 / SC-BOARD-100)', () => {
       'utf8',
     );
     expect(stepsSrc).toMatch(/data-test-id=game-status/);
+    expect(stepsSrc).toMatch(/game-onboarding-correct-empty-cell/);
     expect(stepsSrc).toMatch(/game-onboarding-own-knowledge/);
   });
 
@@ -468,6 +506,28 @@ describe('GamePage game onboarding (SC-GAMEON-02…15 / SC-BOARD-100)', () => {
     onboarding.onTourDestroyed();
     expect(onboarding.isBundleDone('moves')).toBe(false);
     expect(onboarding.activeBundleId).toBeNull();
+  });
+
+  it('match end (finishPlace 0→1) marks all remaining game bundles done', async () => {
+    const game = seedPlayingSeat({ count: 2 });
+    // Leave most bundles incomplete.
+    useGameOnboardingStore().markBundleDone('intro');
+    wrapper = mountPage();
+    await flushPromises();
+
+    const onboarding = useGameOnboardingStore();
+    expect(onboarding.isFullyComplete).toBe(false);
+    expect(onboarding.isBundleDone('jail')).toBe(false);
+
+    const seat = game.seats[0]!;
+    game.seats = [{ ...seat, finishPlace: 1 }];
+    await flushPromises();
+    await nextTick();
+
+    expect(onboarding.isFullyComplete).toBe(true);
+    expect(onboarding.isBundleDone('jail')).toBe(true);
+    expect(onboarding.isBundleDone('catapult')).toBe(true);
+    expect(onboarding.isBundleDone('wrong')).toBe(true);
   });
 
   it('SC-GAMEON-15: overlay/Esc onDestroyed ends pause without marking (no onCloseClick)', async () => {

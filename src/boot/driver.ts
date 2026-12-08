@@ -2,8 +2,13 @@ import { defineBoot } from '#q-app';
 import { Vue3DriverPlugin } from '@gfmois/vue3-driver';
 import 'driver.js/dist/driver.css';
 
+import type { DriveStep, HookOpts } from 'driver.js';
+
 import { getActiveDriverScope, setActiveDriverScope } from '@/lib/activeDriverScope';
-import { runGameTourDestroyCleanup } from '@/lib/gameOnboardingTourBridge';
+import {
+  runGameTourDestroyCleanup,
+  runGameTourOverlayAdvance,
+} from '@/lib/gameOnboardingTourBridge';
 import { useGameOnboardingStore } from '@/stores/gameOnboarding';
 import { useLobbyOnboardingStore } from '@/stores/lobbyOnboarding';
 
@@ -31,14 +36,25 @@ export default defineBoot(({ app }) => {
     nextBtnText: tChrome('lobby.onboarding.next', chromeFallback.next),
     prevBtnText: tChrome('lobby.onboarding.prev', chromeFallback.prev),
     doneBtnText: tChrome('lobby.onboarding.done', chromeFallback.done),
+    // Game: overlay click = Далее (not abort + restart). Lobby: keep close.
+    overlayClickBehavior: (
+      _el: Element | undefined,
+      _step: DriveStep,
+      opts: HookOpts,
+    ) => {
+      if (getActiveDriverScope() === 'game') {
+        runGameTourOverlayAdvance(opts.driver);
+        return;
+      }
+      opts.driver.destroy();
+    },
     // Plugin does not pass scope — route by session flag (design D2).
-    // Lobby: mark active hint when still set. Game: mid-dismiss ≠ markBundleDone.
+    // Lobby: mark active hint when still set. Game: X/Esc ≠ markBundleDone.
     onDestroyed: () => {
       const scope = getActiveDriverScope();
       setActiveDriverScope(null);
       if (scope === 'game') {
-        // Mid-dismiss via overlay/Esc often skips popover onCloseClick — still
-        // clear store + GamePage pause/drive state (SC-GAMEON-15 / D2).
+        // X / Esc (and destroy without GamePage abort) — clear pause (SC-GAMEON-15 / D2).
         useGameOnboardingStore().onTourDestroyed();
         runGameTourDestroyCleanup();
         return;

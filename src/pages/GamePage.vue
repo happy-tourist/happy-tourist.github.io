@@ -622,7 +622,10 @@ import {
   type ActionableCandidate,
 } from '@/lib/focusActionable';
 import { stepsForBundle, type GameOnboardingStepDef } from '@/lib/gameOnboardingSteps';
-import { registerGameTourDestroyCleanup } from '@/lib/gameOnboardingTourBridge';
+import {
+  registerGameTourDestroyCleanup,
+  registerGameTourOverlayAdvance,
+} from '@/lib/gameOnboardingTourBridge';
 import { preloadGameImages } from '@/lib/preloadGameImages';
 import { tileSkinCssVars } from '@/lib/tileSkins';
 import {
@@ -907,9 +910,11 @@ const router = useRouter();
 
 /** Local selection — only meaningful on own turn (D5). */
 const selectedPieceId = ref<string | null>(null);
-/** Last own peek piece — correct-tour knowledge highlight before schema sync. */
+/** Last own peek piece / cell — correct empty-cell + knowledge anchors. */
 const lastOwnPeekPieceId = ref<string | null>(null);
 const lastOwnPeekReward = ref(0);
+const lastOwnPeekRow = ref<number | null>(null);
+const lastOwnPeekCol = ref<number | null>(null);
 /** Finished strip return mode — pick a center-ring cell (SC-FINISH-13). */
 const returningPieceId = ref<string | null>(null);
 /**
@@ -1340,6 +1345,8 @@ watch(
       return;
     }
     lastOwnPeekPieceId.value = String(peek.pieceId);
+    lastOwnPeekRow.value = Number(peek.row);
+    lastOwnPeekCol.value = Number(peek.col);
     const reward = Number(peek.reward);
     lastOwnPeekReward.value =
       Number.isFinite(reward) && reward > 0 ? Math.floor(reward) : 0;
@@ -2248,14 +2255,34 @@ function ownPieceWasOnCatapultCell(row: number, col: number): boolean {
   );
 }
 
+/** Last own peek land cell — correct emptied / wrong flipped target (SC-GAMEON-06/07). */
+function isLastOwnPeekCell(row: number, col: number): boolean {
+  return (
+    lastOwnPeekRow.value != null &&
+    lastOwnPeekCol.value != null &&
+    row === lastOwnPeekRow.value &&
+    col === lastOwnPeekCol.value
+  );
+}
+
+function isCorrectTourActive(): boolean {
+  return driveBundleId.value === 'correct' || gameOnboarding.activeBundleId === 'correct';
+}
+
+function isWrongTourActive(): boolean {
+  return driveBundleId.value === 'wrong' || gameOnboarding.activeBundleId === 'wrong';
+}
+
 /**
- * Board cell Driver anchors (SC-GAMEON-02/08/10).
+ * Board cell Driver anchors (SC-GAMEON-02/06/07/08/10).
  * Jail/catapult outrank generic own-cell so trapped/catapult targets stay findable.
+ * Correct emptyCell / wrong cell use last peek land — not first `own-cell` in DOM.
  */
 function tileOnboardingTestId(tile: {
   kind: string;
   row: number;
   col: number;
+  removed?: boolean;
 }): string | undefined {
   if (tile.kind === 'center') {
     return 'game-onboarding-finish-cell';
@@ -2265,6 +2292,12 @@ function tileOnboardingTestId(tile: {
   }
   if (isCatapultHighlightCell(tile.row, tile.col)) {
     return 'game-onboarding-catapult-cell';
+  }
+  if (isCorrectTourActive() && isLastOwnPeekCell(tile.row, tile.col)) {
+    return 'game-onboarding-correct-empty-cell';
+  }
+  if (isWrongTourActive() && isLastOwnPeekCell(tile.row, tile.col)) {
+    return 'game-onboarding-wrong-cell';
   }
   if (isOwnPieceCell(tile.row, tile.col)) {
     return 'game-onboarding-own-cell';
@@ -3435,18 +3468,41 @@ watch(
 );
 
 /**
+ * Match end for this seat: abort any open game tour, unfreeze, and mark the
+ * whole game-training catalog done — even bundles that never triggered
+ * (jail/catapult/wrong/…). People gate lifts without Lobby «Завершить».
+ */
+function completeGameTrainingOnMatchEnd() {
+  if (gameOnboarding.isFullyComplete) {
+    return;
+  }
+  pendingGameBundles.value = [];
+  if (driveBundleId.value != null || game.trainingPauseActive || catapultTrainingHoldItems.value) {
+    cleanupAbortedGameTour();
+    try {
+      driver.clear('game');
+    } catch {
+      // mock / plugin edge
+    }
+  }
+  gameOnboarding.markAllDone();
+}
+
+/**
  * Own finishPlace 0→1 → knowledge modal (SC-FINISH-31/34; D6/D8).
  * Same chrome for full finish and penultimate cut; multi embeds live standings
  * + provisional/final place (not schema finishPlace rank).
  * Body binds live `game.knowledgeDelivered` (schema authoritative) so a late
  * private `knowledge` write-through after finishPlace still updates the modal.
  * Skip initial sync (already finished mid-join / remount).
+ * Also completes remaining game-onboarding bundles (match end).
  */
 watch(
   () => mySeat.value?.finishPlace ?? 0,
   (place, prev) => {
     if (typeof prev === 'number' && prev === 0 && place > 0) {
       knowledgeModalOpen.value = true;
+      completeGameTrainingOnMatchEnd();
     }
   },
 );
@@ -3857,9 +3913,26 @@ watch(
 );
 
 onMounted(async () => {
-  // Overlay / Esc destroy skips popover onCloseClick — still unfreeze (SC-GAMEON-15).
+  // X / Esc destroy skips popover onCloseClick — still unfreeze (SC-GAMEON-15).
   registerGameTourDestroyCleanup(() => {
     cleanupAbortedGameTour();
+  });
+  // Overlay click = Далее / last-step Готово (not abort + restart).
+  registerGameTourOverlayAdvance((driverInstance) => {
+    const bundleId = driveBundleId.value;
+    if (!bundleId) {
+      if (driverInstance.hasNextStep()) {
+        driverInstance.moveNext();
+      } else {
+        driverInstance.destroy();
+      }
+      return;
+    }
+    if (!driverInstance.isLastStep()) {
+      driverInstance.moveNext();
+      return;
+    }
+    completeBundleAndDestroy(bundleId, driverInstance);
   });
 
   // Warm-decode static play art early (D9 / SC-BOARD-96); errors swallowed inside.
@@ -3903,6 +3976,7 @@ watch(
 
 onUnmounted(() => {
   registerGameTourDestroyCleanup(null);
+  registerGameTourOverlayAdvance(null);
   document.removeEventListener('click', closeSayPicker);
   // End training pause + abort Driver without marking (SC-GAMEON-15 / design D3).
   if (driveBundleId.value != null || game.trainingPauseActive || catapultTrainingHoldItems.value) {

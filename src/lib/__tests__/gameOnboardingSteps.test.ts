@@ -40,9 +40,14 @@ describe('gameOnboardingSteps (SC-GAMEON-02…14 / D6)', () => {
     }
   });
 
-  it('SC-GAMEON-06/07: correct/wrong toast steps target game-status', () => {
-    expect(stepsForBundle('correct')[0]!.target).toContain('game-status');
-    expect(stepsForBundle('wrong')[0]!.target).toContain('game-status');
+  it('SC-GAMEON-06/07: correct/wrong toast + cell targets', () => {
+    const correct = stepsForBundle('correct');
+    const wrong = stepsForBundle('wrong');
+    expect(correct[0]!.target).toContain('game-status');
+    expect(correct[1]!.target).toContain('game-onboarding-correct-empty-cell');
+    expect(correct[2]!.target).toContain('game-onboarding-own-knowledge');
+    expect(wrong[0]!.target).toContain('game-status');
+    expect(wrong[1]!.target).toContain('game-onboarding-wrong-cell');
   });
 
   it('SC-GAMEON-03: moves timer targets own outer turn ring', () => {
