@@ -576,6 +576,21 @@ describe('GamePage game onboarding (SC-GAMEON-02…15 / SC-BOARD-100)', () => {
     expect(onboarding.isBundleDone('intro')).toBe(false);
   });
 
+  it('reload/idle attach clears stale trainingPause when no tour is open', async () => {
+    const game = seedPlayingSeat();
+    // No bundles left to offer — otherwise intro would re-pause after clear.
+    useGameOnboardingStore().markAllDone();
+    // Simulate server still paused after F5 while client has no local tour.
+    game.trainingPauseActive = true;
+    roomSend.mockClear();
+    wrapper = mountPage();
+    await flushPromises();
+    await nextTick();
+
+    expect(roomSend).toHaveBeenCalledWith('trainingPause', { active: false });
+    expect(game.trainingPauseActive).toBe(false);
+  });
+
   it('SC-GAMEON-15: soft-drop reattach re-asserts trainingPause while bundle open', async () => {
     const game = seedPlayingSeat();
     game.phase = 'countdown';

@@ -3554,6 +3554,20 @@ function endTrainingPause() {
   frozenTurnRingSeconds.value = null;
 }
 
+/**
+ * After reload/soft-reconnect the server may still own trainingPause while the
+ * client has no open tour — clear so the board is not frozen forever.
+ */
+function clearStaleTrainingPauseIfIdle() {
+  if (driveBundleId.value != null || catapultTrainingHoldItems.value != null) {
+    return;
+  }
+  if (game.room) {
+    game.sendTrainingPause(false);
+  }
+  frozenTurnRingSeconds.value = null;
+}
+
 /** Keep pause while catapult hold still needs the trap pipeline frozen. */
 function maybeEndTrainingPause(endingBundle: GameOnboardingBundleId | null) {
   const catapultHeld =
@@ -3583,11 +3597,18 @@ async function pumpPendingGameBundles() {
   }
   while (pendingGameBundles.value.length > 0) {
     const next = pendingGameBundles.value[0]!;
-    pendingGameBundles.value = pendingGameBundles.value.slice(1);
     if (gameOnboarding.isBundleDone(next)) {
+      pendingGameBundles.value = pendingGameBundles.value.slice(1);
       continue;
     }
-    await startGameBundle(next);
+    const started = await startGameBundle(next);
+    if (started) {
+      pendingGameBundles.value = pendingGameBundles.value.slice(1);
+    } else {
+      // Failed to arm tour — drop ASAP jail pause so the table is not frozen.
+      clearStaleTrainingPauseIfIdle();
+    }
+    // If not started (busy / not offerable), leave head in queue for a later pump.
     break;
   }
 }
@@ -3707,20 +3728,21 @@ function canOfferGameTraining(): boolean {
   return Boolean(mySeat.value) && !mySeat.value?.isBot && game.phase === 'playing';
 }
 
-async function startGameBundle(bundleId: GameOnboardingBundleId) {
+/** @returns true when the tour was armed (caller may dequeue). */
+async function startGameBundle(bundleId: GameOnboardingBundleId): Promise<boolean> {
   if (
     gameHintStartLocked ||
     driveBundleId.value != null ||
     gameOnboarding.isBundleDone(bundleId) ||
     !canOfferGameTraining()
   ) {
-    return;
+    return false;
   }
   gameHintStartLocked = true;
   const steps = stepsForBundle(bundleId, { maxSeats: Number(game.maxSeats) || 1 });
   if (steps.length === 0) {
     gameHintStartLocked = false;
-    return;
+    return false;
   }
   // Pause ASAP before paint waits (trap budgets — design D3/D5 / SC-GAMEON-15).
   beginTrainingPause();
@@ -3735,11 +3757,19 @@ async function startGameBundle(bundleId: GameOnboardingBundleId) {
     requestAnimationFrame(() => resolve());
   });
   if (driveBundleId.value !== bundleId) {
-    return;
+    // Aborted during wait — pause should already be cleared by abort path.
+    return false;
   }
   setActiveDriverScope('game');
-  driver.refresh('game');
-  driver.start('game');
+  try {
+    driver.refresh('game');
+    driver.start('game');
+  } catch {
+    // Driver failed to start — do not leave the table frozen.
+    abortBundleTour();
+    return false;
+  }
+  return true;
 }
 
 function releaseCatapultTrainingHold() {
@@ -3874,7 +3904,8 @@ watch(
   },
 );
 
-// Jail when own tourist trapped (SC-GAMEON-08) — pause ASAP on trap.
+// Jail when own tourist trapped (SC-GAMEON-08) — pause ASAP only when idle
+// (another open tour already holds pause; premature pause + failed start froze the table).
 watch(
   () =>
     (mySeat.value?.pieces ?? [])
@@ -3885,8 +3916,9 @@ watch(
     if (!ids || ids === prev || gameOnboarding.isBundleDone('jail')) {
       return;
     }
-    // Pause ASAP even if another bundle is showing (design D3 trap budget).
-    beginTrainingPause();
+    if (driveBundleId.value == null) {
+      beginTrainingPause();
+    }
     queueGameBundle('jail');
   },
 );
@@ -3950,6 +3982,9 @@ onMounted(async () => {
   await nextTick();
   pieceTransitionsReady.value = true;
 
+  // Reload/reconnect: drop stale server pause before offering tours.
+  clearStaleTrainingPauseIfIdle();
+
   // Remount mid-playing (reconnect): offer intro if still incomplete.
   if (game.phase === 'playing') {
     queueGameBundle('intro');
@@ -3960,11 +3995,14 @@ onMounted(async () => {
 // Retry localStorage reconnect within server grace (design D3).
 // After reattach with an open bundle / catapult hold, re-assert trainingPause
 // (local flag was cleared by onLeave → _resetRoomState; server may still be paused).
+// Idle reattach: clear stale pause so F5 does not leave the board frozen.
 watch(
   () => game.room,
   async (room, prev) => {
     if (room && (driveBundleId.value != null || catapultTrainingHoldItems.value != null)) {
       beginTrainingPause();
+    } else if (room) {
+      clearStaleTrainingPauseIfIdle();
     }
     if (room || !prev || game.consentedLeaving) {
       return;
